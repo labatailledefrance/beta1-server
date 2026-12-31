@@ -57,12 +57,22 @@ impl Pistes<'_, '_> {
     /// La piste `r` pour un avion qui y roule `roulage` m ; `None` si sa tile n'est pas lue, ou si l'on vient de la
     /// démonter.
     pub fn pour(&self, r: RefPiste, roulage: f32) -> Option<EtatPiste> {
-        let tile = self.actives.0.get(&r.tile).and_then(|&e| self.tiles.get(e).ok())?;
+        let terrain = self.terrain(r.tile)?;
         let p = match r.rang {
-            Rang::Dur(k) => *tile.terrain.pistes.get(usize::from(k))?,
-            Rang::Sommaire(_) => self.sommaires.pistes.iter().find(|x| x.reference == r)?.piste,
+            Rang::Dur(k) => *terrain.pistes.get(usize::from(k))?,
+            Rang::Sommaire(_) => self.sommaire(r)?,
         };
         Some(EtatPiste::new(p, self.reste(r, p), roulage))
+    }
+
+    /// Terrain de la tile `t`, si elle est active.
+    pub(super) fn terrain(&self, t: TileId) -> Option<&Terrain> {
+        self.actives.0.get(&t).and_then(|&e| self.tiles.get(e).ok()).map(|x| &*x.terrain)
+    }
+
+    /// La piste sommaire `r`, entière.
+    pub(super) fn sommaire(&self, r: RefPiste) -> Option<Piste> {
+        self.sommaires.pistes.iter().find(|x| x.reference == r).map(|x| x.piste)
     }
 
     /// Ce que les cratères laissent des pistes autour de `p`, sans celles qui n'en sont plus ; `terrain(t)` : le
@@ -73,7 +83,7 @@ impl Pistes<'_, '_> {
     }
 
     /// Le plus long tronçon intact de la piste `p`, rangée sous la référence `r`.
-    fn reste(&self, r: RefPiste, p: Piste) -> Option<Piste> {
+    pub(super) fn reste(&self, r: RefPiste, p: Piste) -> Option<Piste> {
         let Some(regles) = self.catalogue.crateres() else { return Some(p) };
         let crateres = self.crateres.autour(p.milieu(r.tile), p.longueur).map(|c| (c.pos, c.rayon));
         p.utilisable(r.tile, crateres, regles.bande)

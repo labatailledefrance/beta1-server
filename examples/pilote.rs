@@ -550,6 +550,13 @@ impl Monde {
                 self.tick = self.tick.max(tick);
                 println!("{} {} constructions sur la carte", self.entete(), installations.len());
             }
+            ServerMessage::Pistes { pistes } => {
+                println!("{} pistes en service : {}", self.entete(), pistes.len());
+            }
+            ServerMessage::VolRefuse { aeronef, refus } => println!("aéronef {aeronef} : ordre refusé, {refus:?}"),
+            ServerMessage::Paroles { paroles } => {
+                paroles.iter().for_each(|p| println!("{} : {} {:?}", p.auteur, p.texte, p.lieu));
+            }
             ServerMessage::Epaves { epaves } => {
                 for e in &epaves {
                     println!("{} épave de l'aéronef {} ({})", self.entete(), e.numero, e.genre);

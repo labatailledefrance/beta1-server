@@ -53,6 +53,9 @@
 //! logistiques qu'il suit, et ce qu'il reste dans le monde de la ressource qu'il
 //! cherche ([`recherche`]).
 //!
+//! Paroles (H-03) : la discussion et les signaux de la carte passent d'un thread à l'autre sans que la simulation en sache
+//! rien ([`paroles`]). Aéronefs : pourquoi l'un d'eux n'exécute pas un ordre, à son seul auteur ([`refus`]).
+//!
 //! Alertes (D-04) : communes, chaque client reçoit la liste entière à la connexion
 //! et quand elle change ([`crate::alertes`]).
 //!
@@ -73,8 +76,10 @@ mod http;
 pub mod itineraires;
 pub mod liaison;
 mod meteo;
+mod paroles;
 mod proches;
 pub mod recherche;
+mod refus;
 mod regards;
 mod reveil;
 pub mod suivi;
@@ -289,6 +294,8 @@ pub struct Instantane {
     pub cales: Arc<(u64, Vec<beta1_common::protocol::CaleVue>)>,
     /// Constructions bâties qui ont un rôle (C-02), au tick où elles ont changé.
     pub installations: Arc<(u64, Vec<beta1_common::protocol::InstallationVue>)>,
+    /// Pistes en service (B-07), au tick où l'une d'elles a changé.
+    pub pistes: Arc<(u64, Vec<beta1_common::protocol::PisteVue>)>,
     /// Épaves des aéronefs détruits (G-05), au tick où il y en a eu une de plus ou de moins.
     pub epaves: Arc<(u64, Vec<beta1_common::protocol::EpaveVue>)>,
     /// Consignes de tir (D-02), au tick où l'une d'elles a changé ; 0 tant qu'il n'y en a pas eu.
@@ -711,10 +718,11 @@ impl Seau {
     }
 }
 
-/// Ce qu'un client peut demander (H-02) : des ordres et des requêtes, des unités à faire marcher.
+/// Ce qu'un client peut demander (H-02) : des ordres et des requêtes, des unités à faire marcher, des paroles.
 struct Quota {
     ordres: Seau,
     unites: Seau,
+    paroles: Seau,
 }
 
 impl Quota {
@@ -724,6 +732,7 @@ impl Quota {
         Quota {
             ordres: Seau::new(ORDRES_PAR_SECONDE, RAFALE_ORDRES, RAFALE_ORDRES),
             unites: Seau::new(UNITES_PAR_SECONDE, RAFALE_UNITES, UNITES_PAR_SECONDE),
+            paroles: Seau::new(paroles::PAR_SECONDE, paroles::RAFALE, paroles::RAFALE),
         }
     }
     /// Un ordre qui fait marcher `unites` unités passe.
@@ -733,6 +742,10 @@ impl Quota {
     /// Une requête (demande de frappe, voix) passe.
     fn requete(&mut self) -> bool {
         self.ordres.prendre(1.0)
+    }
+    /// Une parole passe.
+    fn parole(&mut self) -> bool {
+        self.paroles.prendre(1.0)
     }
 }
 
@@ -765,6 +778,8 @@ pub struct Shared {
     /// Dernier numéro de connexion donné (0 : aucun ; l'auteur d'un ordre interne).
     connexions: AtomicU64,
     ordres: FileOrdres,
+    /// Ce que les joueurs se disent.
+    paroles: paroles::Paroles,
     /// Ordres perdus : rate limit d'un client, ou file pleine.
     ordres_perdus: AtomicU64,
     /// Heure UTC du tick 0 (ms).
@@ -1255,7 +1270,13 @@ impl Plugin for ReseauPlugin {
             .add_systems(FixedUpdate, recevoir_requetes.in_set(Phase::Entrees).before(crate::dissuasion::RequetesLues))
             .add_systems(
                 FixedUpdate,
-                (publier_meteo, publier_controle.after(crate::controle::Calcul), accuser_poses, repondre_demandes)
+                (
+                    publier_meteo,
+                    publier_controle.after(crate::controle::Calcul),
+                    accuser_poses,
+                    repondre_demandes,
+                    refus::dire,
+                )
                     .in_set(Phase::Sortie),
             );
         etat::brancher(app);

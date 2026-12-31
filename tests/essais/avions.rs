@@ -9,10 +9,13 @@
 use bevy::prelude::*;
 
 use crate::commun;
+use crate::commun::joueur::en_ligne;
 use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::{Piste, Rang, RefPiste};
-use beta1_common::protocol::{Consigne, Forme, GenreAlerte, Parcours, Patrouille, PhaseVol};
+use beta1_common::protocol::{
+    ClientMessage, Consigne, Forme, GenreAlerte, Parcours, Patrouille, PhaseVol, RefusVol, ServerMessage,
+};
 use beta1_server::aeronefs::avion::Avion;
 use beta1_server::aeronefs::epaves::Epaves;
 use beta1_server::aeronefs::{Aeronef, BruitRotor, Cellule, OrdreVol, Reservoir, Vol};
@@ -88,6 +91,10 @@ fn app_du_catalogue(c: Catalogue, threads: usize) -> App {
 
 /// Le même, ces bases aériennes parmi les lieux de la publication.
 fn app_des_lieux(c: Catalogue, threads: usize, bases: &[(&str, Pos)]) -> App {
+    app::app(monde_des_lieux(c, bases), threads, false)
+}
+
+fn monde_des_lieux(c: Catalogue, bases: &[(&str, Pos)]) -> Monde {
     let d = commun::dossier();
     let toutes = tiles();
     commun::publication_de(&d, &[&toutes], |t| {
@@ -95,8 +102,7 @@ fn app_des_lieux(c: Catalogue, threads: usize, bases: &[(&str, Pos)]) -> App {
     });
     commun::ecrire_lieux(&d, "aerien", bases);
     let p = std::sync::Arc::new(beta1_server::tiles::Publication::ouvrir(&d, 4).unwrap());
-    let m = Monde::new(c, Some(p), "officiel").unwrap();
-    app::app(m, threads, false)
+    Monde::new(c, Some(p), "officiel").unwrap()
 }
 
 fn monde(threads: usize) -> App {
@@ -261,6 +267,33 @@ fn la_piste_encore_occupee_il_remet_les_gaz() {
     ordonner(&mut a, vec![part], circuit());
     jusqu_a(&mut a, 20 * 400, |a| avion(a, part).0.phase == PhaseVol::Montee);
     jusqu_a(&mut a, 20 * 900, |a| avion(a, arrive).0.phase == PhaseVol::Pose);
+}
+
+/// Un joueur voit les pistes en service, où qu'il regarde, et apprend pourquoi son avion ne part pas.
+#[test]
+fn un_joueur_connait_les_pistes_et_les_refus() {
+    let monde = monde_des_lieux(catalogue(2), &[]);
+    let (mut a, mut j) = en_ligne(monde, Pos { tile: T1, local: [0.0; 2] });
+    let n = avions(&mut a)[0].0;
+    regler_le_plein(&mut a, n, 0.0);
+    j.envoyer(&ClientMessage::Ordre { unites: vec![n], consigne: circuit() });
+    let mut attendus = (None, None);
+    for _ in 0..100 {
+        j.etat(&mut a);
+        for m in j.recus.drain(..) {
+            match m {
+                ServerMessage::Pistes { pistes } => attendus.0 = Some(pistes),
+                ServerMessage::VolRefuse { aeronef, refus } => attendus.1 = Some((aeronef, refus)),
+                _ => {}
+            }
+        }
+        if attendus.0.is_some() && attendus.1.is_some() {
+            break;
+        }
+    }
+    assert_eq!(attendus.1, Some((n, RefusVol::Carburant)));
+    let vues: Vec<_> = attendus.0.iter().flatten().map(|p| (p.reference, p.utile.round(), p.libres, p.tenue)).collect();
+    assert_eq!(vues, [(P1, 760.0, [0, 0], true), (P2, 760.0, [1, 0], true)]);
 }
 
 #[test]

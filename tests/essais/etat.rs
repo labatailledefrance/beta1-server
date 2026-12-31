@@ -70,6 +70,7 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "sante::Registre",
     // Vues et journaux pour les joueurs.
     "actions::ActionsEnCours",
+    "aeronefs::service::VuePistes",
     "alertes::Alertes",
     "colonisation::Menaces",
     "commandement::OrganigrammeVu",
