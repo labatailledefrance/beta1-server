@@ -25,8 +25,9 @@
 //! déjà, [`super::colonne`]), celui qu'il remorque et ceux qu'il touche déjà (il s'en
 //! dégage). Les unités à pied ne sont ni obstacles ni concernées.
 //!
-//! Calcul dans le tick, en ordre de numéro d'unité, au plus [`MAX_DETOURS`] A\*
-//! par tick, de [`MAX_CASES`] cases chacun : le résultat ne dépend que de l'état.
+//! Calcul dans le tick : ce qui gêne chacun se cherche sur tous les threads de la
+//! simulation, puis les détours en ordre de numéro d'unité, au plus [`MAX_DETOURS`]
+//! A\* par tick, de [`MAX_CASES`] cases chacun. Le résultat ne dépend que de l'état.
 
 use std::collections::VecDeque;
 
@@ -40,6 +41,7 @@ use super::{Attelages, Intention, Mobile, Trajet, Unite};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::explosions::Crateres;
+use crate::paquets::en_parallele;
 use crate::routes::grille::{Grille, absolue, case_globale, centre};
 use crate::routes::itineraire::Pas;
 use crate::tiles::terrain::{CASE, P_PIETON};
@@ -73,6 +75,8 @@ pub const MAX_DETOURS: usize = 4;
 pub const MAX_CASES: usize = 6_000;
 /// Côté des cellules de l'index des obstacles (m).
 const CELLULE: f64 = 50.0;
+/// Véhicules en marche en deçà desquels un seul thread regarde devant eux.
+const SEUIL: usize = 16;
 
 /// Véhicule arrêté.
 pub(super) struct Obstacle {
@@ -196,41 +200,38 @@ fn trous(crateres: &Crateres, pos: Pos, portee: f32, g: &Gabarit) -> Vec<Gene> {
         .collect()
 }
 
-/// Évitement des véhicules arrêtés et des cratères, après la colonne (phase Decision).
-pub fn eviter(
-    tick: Res<Tick>,
-    (catalogue, attelages, crateres): (Res<Catalogue>, Res<Attelages>, Res<Crateres>),
-    actives: Res<TilesActives>,
-    tiles: Query<&TileActive>,
-    mut unites: Query<Roulant>,
-) {
-    let obstacles = arretes(&catalogue, unites.iter().map(|(u, m, c, ..)| (u, m, c)));
-    if obstacles.is_empty() && crateres.is_empty() {
-        return;
-    }
-    let index = Index::new(&obstacles, |o| o.pos);
-    let mut roulants: Vec<_> = unites
-        .iter_mut()
-        .filter(|(u, _, _, t, i)| {
-            i.vitesse != [0.0; 2] && !t.pas.is_empty() && catalogue.unite(u.genre).is_some_and(|t| t.vehicule.is_some())
-        })
-        .collect();
-    roulants.sort_unstable_by_key(|(u, ..)| u.numero);
-    let mut grille: Option<Grille> = None;
-    let mut detours = 0;
-    for (u, m, colonne, mut trajet, mut intention) in roulants {
-        let (Some(g), Some(type_unite)) = (Gabarit::de(&catalogue, u.genre), catalogue.unite(u.genre)) else {
-            continue;
-        };
-        let vue = VUE_MIN + norme(intention.vitesse) * VUE_TEMPS + g.longueur / 2.0;
+/// Ce qui barre la route d'un véhicule.
+struct Barrage {
+    /// Les gênes autour de lui, relatives à lui.
+    genes: Vec<Gene>,
+    /// Son trajet : points relatifs à lui et longueur cumulée, jusqu'à la portée d'un détour.
+    points: Vec<([f32; 2], f32)>,
+    /// Longueur de trajet jusqu'à la première gêne.
+    s0: f32,
+}
+
+/// Ce que les véhicules en marche ont à éviter.
+struct Abords<'a> {
+    catalogue: &'a Catalogue,
+    attelages: &'a Attelages,
+    crateres: &'a Crateres,
+    arretes: Index<'a, Obstacle>,
+}
+
+impl Abords<'_> {
+    /// Ce qui barre la route de `u`, qui veut rouler à `vitesse` m/s ; `None` : rien, aussi loin qu'il regarde.
+    fn barrage(&self, u: &Unite, m: &Mobile, c: Option<&Colonne>, trajet: &Trajet, vitesse: f32) -> Option<Barrage> {
+        let (catalogue, attelages, crateres) = (self.catalogue, self.attelages, self.crateres);
+        let g = Gabarit::de(catalogue, u.genre)?;
+        let vue = VUE_MIN + vitesse * VUE_TEMPS + g.longueur / 2.0;
         let portee = vue + PORTEE_DETOUR;
-        // Gênes proches, relatives au véhicule.
-        let moi = colonne.filter(|c| c.active()).map(|c| (c.numero, c.rang));
-        let classe = attelages.itineraire(&catalogue, u).and_then(|i| catalogue.itineraire(i));
+        let moi = c.filter(|c| c.active()).map(|c| (c.numero, c.rang));
+        let classe = attelages.itineraire(catalogue, u).and_then(|i| catalogue.itineraire(i));
         let hors_route = !crateres.is_empty() && trajet.pas.front().is_some_and(|p| !p.revetu);
         let roues = hors_route && classe.is_some_and(|c| !c.chenille);
-        let trous = if roues { trous(&crateres, m.pos, portee, &g) } else { Vec::new() };
-        let genes: Vec<Gene> = index
+        let trous = if roues { trous(crateres, m.pos, portee, &g) } else { Vec::new() };
+        let genes: Vec<Gene> = self
+            .arretes
             .autour(m.pos, portee + 30.0)
             .filter(|o| o.unite != u.numero && attelages.remorque(u.numero) != Some(o.unite))
             // Ceux qui le précèdent dans sa colonne : la colonne s'en charge.
@@ -248,9 +249,8 @@ pub fn eviter(
             .filter(|x| !x.contient([0.0; 2], 0.0))
             .collect();
         if genes.is_empty() {
-            continue;
+            return None;
         }
-        // Trajet devant lui : points relatifs et longueur cumulée, jusqu'à la portée.
         let mut points: Vec<([f32; 2], f32)> = vec![([0.0; 2], 0.0)];
         for p in &trajet.pas {
             let (q, (dernier, s)) = (m.pos.vector_to(p.pos), points[points.len() - 1]);
@@ -260,13 +260,54 @@ pub fn eviter(
                 break;
             }
         }
-        let jusqu_au_bout = points.len() == trajet.pas.len() + 1;
-        let total = points[points.len() - 1].1;
-        let echantillons = echantillonner(&points);
         let gene = |p: [f32; 2]| genes.iter().any(|x| x.contient(p, 0.0));
-        let Some(&(s0, _)) = echantillons.iter().take_while(|(s, _)| *s <= vue).find(|(_, p)| gene(*p)) else {
+        let (s0, _) = echantillons(&points).take_while(|(s, _)| *s <= vue).find(|(_, p)| gene(*p))?;
+        Some(Barrage { genes, points, s0 })
+    }
+}
+
+/// Évitement des véhicules arrêtés et des cratères, après la colonne (phase Decision).
+pub fn eviter(
+    tick: Res<Tick>,
+    (catalogue, attelages, crateres): (Res<Catalogue>, Res<Attelages>, Res<Crateres>),
+    actives: Res<TilesActives>,
+    tiles: Query<&TileActive>,
+    mut unites: Query<Roulant>,
+) {
+    let obstacles = arretes(&catalogue, unites.iter().map(|(u, m, c, ..)| (u, m, c)));
+    if obstacles.is_empty() && crateres.is_empty() {
+        return;
+    }
+    let abords = Abords {
+        catalogue: &catalogue,
+        attelages: &attelages,
+        crateres: &crateres,
+        arretes: Index::new(&obstacles, |o| o.pos),
+    };
+    let mut roulants: Vec<_> = unites
+        .iter_mut()
+        .filter(|(u, _, _, t, i)| {
+            i.vitesse != [0.0; 2] && !t.pas.is_empty() && catalogue.unite(u.genre).is_some_and(|t| t.vehicule.is_some())
+        })
+        .map(|roulant| (roulant, None::<Barrage>))
+        .collect();
+    roulants.sort_unstable_by_key(|((u, ..), _)| u.numero);
+    en_parallele(
+        &mut roulants,
+        SEUIL,
+        |_| 1,
+        |((u, m, c, t, i), barrage)| *barrage = abords.barrage(u, m, *c, t, norme(i.vitesse)),
+    );
+    let mut grille: Option<Grille> = None;
+    let mut detours = 0;
+    for ((u, m, _, mut trajet, mut intention), barrage) in roulants {
+        let Some(Barrage { genes, points, s0 }) = barrage else { continue };
+        let (Some(g), Some(type_unite)) = (Gabarit::de(&catalogue, u.genre), catalogue.unite(u.genre)) else {
             continue;
         };
+        let jusqu_au_bout = points.len() == trajet.pas.len() + 1;
+        let total = points[points.len() - 1].1;
+        let gene = |p: [f32; 2]| genes.iter().any(|x| x.contient(p, 0.0));
         let mut frein = ((s0 - g.longueur / 2.0 - DEVANT) / FREINAGE).clamp(0.0, 1.0);
         if tick.0 >= trajet.detour_apres && detours < MAX_DETOURS {
             detours += 1;
@@ -276,7 +317,7 @@ pub fn eviter(
             let besoin = g.longueur + 2.0 * DEVANT;
             let mut libre_depuis: Option<f32> = None;
             let mut fin = None;
-            for &(s, p) in echantillons.iter().filter(|(s, _)| *s > s0) {
+            for (s, p) in echantillons(&points).filter(|(s, _)| *s > s0) {
                 if gene(p) {
                     libre_depuis = None;
                 } else if s - *libre_depuis.get_or_insert(s) >= besoin {
@@ -328,16 +369,12 @@ pub fn eviter(
 }
 
 /// Points tous les [`ECHANTILLON`] m le long de la ligne, et son dernier point : (longueur, point).
-fn echantillonner(points: &[([f32; 2], f32)]) -> Vec<(f32, [f32; 2])> {
-    let total = points[points.len() - 1].1;
-    let mut out = Vec::with_capacity((total / ECHANTILLON) as usize + 2);
-    let mut s = 0.0;
-    while s < total {
-        out.push((s, point_a(points, s)));
-        s += ECHANTILLON;
-    }
-    out.push((total, points[points.len() - 1].0));
-    out
+fn echantillons(points: &[([f32; 2], f32)]) -> impl Iterator<Item = (f32, [f32; 2])> {
+    let (bout, total) = points[points.len() - 1];
+    std::iter::successors(Some(0.0f32), |s| Some(s + ECHANTILLON))
+        .take_while(move |s| *s < total)
+        .map(move |s| (s, point_a(points, s)))
+        .chain(std::iter::once((total, bout)))
 }
 
 /// Point de la ligne à la longueur `s`.
@@ -424,7 +461,7 @@ mod tests {
         assert_eq!(point_a(&l, 4.0), [4.0, 0.0]);
         assert_eq!(point_a(&l, 12.0), [10.0, 2.0]);
         assert_eq!(point_a(&l, 99.0), [10.0, 5.0]);
-        let e = echantillonner(&l);
+        let e: Vec<_> = echantillons(&l).collect();
         assert_eq!(e.len(), 16);
         assert_eq!(e[15], (15.0, [10.0, 5.0]));
     }

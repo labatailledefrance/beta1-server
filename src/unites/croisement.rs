@@ -19,10 +19,11 @@
 //!
 //! Quand aucun des deux ne peut s'écarter (chemin creux, pont étroit), ils se traversent encore : personne ne reste bloqué.
 //!
-//! Tout se décide sur ce que chacun était au début du calcul : le résultat ne dépend pas de l'ordre des véhicules.
+//! Tout se décide sur ce que chacun était au début du calcul : le résultat ne dépend pas de l'ordre des véhicules, qui
+//! décident donc tous à la fois, sur les threads de la simulation.
 
-use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashSet};
+use std::sync::OnceLock;
 
 use bevy::prelude::*;
 
@@ -33,6 +34,7 @@ use super::evitement::{ARRET, DEVANT, Index, MARGE, Obstacle, arretes, distance_
 use super::{Attelages, AuSol, Intention, Mobile, PASSAGE, Trajet, Unite, praticable, vers};
 use crate::app::DT;
 use crate::catalogue::Catalogue;
+use crate::paquets::en_parallele;
 use crate::routes::grille::absolue;
 use crate::sante::Sante;
 use crate::tiles::{TileActive, TilesActives};
@@ -71,6 +73,11 @@ const PIETON: (f32, f32) = (1.5, 0.8);
 /// Côté des cases où l'on dit qu'un véhicule roule (m) : à pied, on ne cherche de qui s'écarter que dans la sienne et ses
 /// voisines. Bien plus que la distance où un véhicule fait s'écarter quelqu'un.
 const CASE_ROULANT: f64 = 100.0;
+
+/// Côté des cellules où l'on cherche qui l'on va rencontrer (m) : de grandes, on regarde à des centaines de mètres.
+const CELLULE_LOIN: f64 = 200.0;
+/// Véhicules en marche en deçà desquels un seul thread les fait décider.
+const SEUIL: usize = 16;
 
 /// À droite de la direction `d`.
 fn droite(d: [f32; 2]) -> [f32; 2] {
@@ -169,7 +176,7 @@ struct EnMarche {
     /// L'axe devant lui : points relatifs à lui et longueur cumulée.
     route: Vec<([f32; 2], f32)>,
     /// Il peut s'écarter de sa part à droite : calculé à la première rencontre.
-    droite_libre: OnceCell<bool>,
+    droite_libre: OnceLock<bool>,
 }
 
 impl EnMarche {
@@ -198,7 +205,7 @@ impl EnMarche {
             serre: t.serre,
             restant: t.restant(m.pos),
             route,
-            droite_libre: OnceCell::new(),
+            droite_libre: OnceLock::new(),
         }
     }
 
@@ -316,14 +323,32 @@ struct Conduite {
     allure: f32,
 }
 
+impl Conduite {
+    /// Personne en vue : sur l'axe, à son allure.
+    const LIBRE: Conduite = Conduite { serre: 0.0, allure: 1.0 };
+}
+
 /// Les véhicules en marche et ce qui les entoure.
 struct Trafic<'a, F: Fn(Pos) -> bool> {
+    /// Ceux qui sont tout près, pour qui est à pied.
     index: &'a Index<'a, EnMarche>,
+    /// Les mêmes, pour les voir venir de loin.
+    loin: &'a Index<'a, EnMarche>,
     arretes: &'a Index<'a, Obstacle>,
     roulable: F,
 }
 
-impl<F: Fn(Pos) -> bool> Trafic<'_, F> {
+impl<'a, F: Fn(Pos) -> bool> Trafic<'a, F> {
+    /// Ceux qui roulent à `portee` m au plus de `moi`, par numéro croissant, et où ils sont par rapport à lui.
+    fn en_vue(&self, moi: &EnMarche, portee: f32) -> impl Iterator<Item = (&'a EnMarche, [f32; 2])> {
+        let (pos, unite) = (moi.pos, moi.unite);
+        self.loin
+            .autour(pos, portee)
+            .filter(move |x| x.unite != unite && x.roule())
+            .map(move |x| (x, pos.vector_to(x.pos)))
+            .filter(move |(_, p)| norme(*p) <= portee)
+    }
+
     fn libre(&self, x: &EnMarche, ecart: f32) -> bool {
         x.libre(ecart, &self.roulable, self.arretes)
     }
@@ -362,8 +387,7 @@ impl<F: Fn(Pos) -> bool> Trafic<'_, F> {
     /// Quelqu'un arrive en face de `moi` dans les `duree` s que prend son dépassement.
     fn arrive(&self, moi: &EnMarche, duree: f32) -> bool {
         let vue = (duree * (moi.voulue + VITESSE_MAX)).min(VUE_DOUBLER);
-        self.index.autour(moi.pos, vue).filter(|x| x.roule()).any(|x| {
-            let p = moi.pos.vector_to(x.pos);
+        self.en_vue(moi, vue).any(|(x, p)| {
             let (_, cote, axe) = moi.reperer(p);
             // Au-delà de la route qu'il voit, tout ce qui vient vers lui compte.
             let loin = norme(p) > moi.vue();
@@ -392,10 +416,10 @@ impl<F: Fn(Pos) -> bool> Trafic<'_, F> {
     /// Ce que fait `moi` de ceux qu'il rencontre, par numéro croissant.
     fn conduire(&self, moi: &EnMarche) -> Conduite {
         let portee = (moi.vitesse.max(moi.voulue) + VITESSE_MAX) * ANTICIPE + 30.0;
-        let mut c = Conduite { serre: 0.0, allure: 1.0 };
+        let mut c = Conduite::LIBRE;
         let mut freiner = |vitesse: f32| c.allure = c.allure.min((vitesse / moi.voulue.max(0.1)).clamp(0.0, 1.0));
         let (mut a_droite, mut au_plus, mut a_gauche, mut a_cote) = (0.0f32, f32::MAX, None::<f32>, false);
-        for autre in self.index.autour(moi.pos, portee).filter(|x| x.unite != moi.unite && x.roule()) {
+        for (autre, _) in self.en_vue(moi, portee) {
             let longueurs = (moi.gabarit.longueur + autre.gabarit.longueur) / 2.0;
             match rencontre(moi, autre) {
                 None => {}
@@ -479,10 +503,13 @@ pub(super) fn regler(
     let gares = arretes(&catalogue, unites.iter().map(|(u, m, c, ..)| (u, m, c)));
     let trafic = Trafic {
         index: &index,
+        loin: &Index::par(CELLULE_LOIN, &marche, |x| x.pos),
         arretes: &Index::new(&gares, |x| x.pos),
         roulable: |p| praticable(&actives, &tiles, p),
     };
-    let conduites: BTreeMap<u32, Conduite> = marche.iter().map(|x| (x.unite, trafic.conduire(x))).collect();
+    let mut decisions: Vec<(&EnMarche, Conduite)> = marche.iter().map(|x| (x, Conduite::LIBRE)).collect();
+    en_parallele(&mut decisions, SEUIL, |_| 1, |(x, c)| *c = trafic.conduire(x));
+    let conduites: BTreeMap<u32, Conduite> = decisions.into_iter().map(|(x, c)| (x.unite, c)).collect();
     // Une garnison a des milliers de fantassins : une case à regarder pour chacun, pas ses alentours.
     let menacees = cases_menacees(marche.iter().filter(|v| v.roule()).map(|v| v.pos));
     for (u, m, _, mut trajet, mut intention, sante) in &mut unites {
@@ -497,7 +524,7 @@ pub(super) fn regler(
             continue;
         }
         // À l'arrêt, il garde son écart : il ne revient à l'axe qu'en roulant.
-        let c = conduites.get(&u.numero).copied().unwrap_or(Conduite { serre: 0.0, allure: 1.0 });
+        let c = conduites.get(&u.numero).copied().unwrap_or(Conduite::LIBRE);
         if trajet.serre != c.serre {
             trajet.serre = c.serre;
         }
