@@ -4,9 +4,9 @@
 //! suivant. Ils se mettent en retrait, comme un traitement par lots à côté d'un service en ligne, de deux façons :
 //!
 //! - ils cèdent leur tour (`nice`) ;
-//! - ils n'occupent que la moitié des **cœurs entiers**. Un cœur sert deux threads à la fois, qui se partagent ses calculs :
-//!   un joueur sur le même cœur que la simulation la ralentit, même s'il lui cède toujours son tour. À 250 joueurs sur
-//!   4 cœurs, le tick médian passe ainsi de 25 à 16 ms, presque celui d'une partie vide.
+//! - ils n'occupent que la moitié des **cœurs entiers**. Un cœur sert deux threads à la fois, qui se partagent ses
+//!   calculs : un joueur sur le même cœur que la simulation la ralentit, même s'il lui cède toujours son tour. À 250
+//!   joueurs sur 4 cœurs, le tick médian passe ainsi de 25 à 16 ms, presque celui d'une partie vide.
 //!
 //! La simulation, elle, va partout : le noyau lui trouve un cœur libre dans l'autre moitié.
 
@@ -26,7 +26,7 @@ mod linux {
     use bevy::log::{debug, info};
     use rustix::thread::{CpuSet, sched_getaffinity, sched_setaffinity};
 
-    /// Ce que cède un thread en retrait (`nice`) : à charge égale, il a le dixième du temps d'un thread de la simulation.
+    /// Ce que cède un thread en retrait (`nice`) : à charge égale, il a le dixième du temps d'un de la simulation.
     const RETRAIT: i32 = 10;
     /// Cœurs en deçà desquels rien n'est réservé : la moitié ne suffirait pas aux joueurs.
     const COEURS_MIN: usize = 4;
@@ -45,7 +45,7 @@ mod linux {
         }
     }
 
-    /// Les processeurs des threads en retrait, parmi ceux du thread qui appelle ; aucun s'il n'y a pas de quoi partager.
+    /// Les processeurs des threads en retrait, parmi ceux du thread qui appelle ; `None` : trop peu pour partager.
     fn reserver() -> Option<CpuSet> {
         let tous = sched_getaffinity(None).ok()?;
         let permis: Vec<usize> = (0..CpuSet::MAX_CPU).filter(|&k| tous.is_set(k)).collect();
@@ -66,7 +66,7 @@ mod linux {
         (n >= COEURS_MIN).then(|| coeurs.into_values().skip(n.div_ceil(2)).flatten().collect())
     }
 
-    /// Le cœur du processeur `k`, nommé par le premier des processeurs qui le partagent ; lui-même si le noyau ne le dit pas.
+    /// Le cœur du processeur `k` : le premier des processeurs qui le partagent, ou lui-même si le noyau ne le dit pas.
     fn coeur(k: usize) -> usize {
         let freres = fs::read_to_string(format!("/sys/devices/system/cpu/cpu{k}/topology/thread_siblings_list"));
         freres.ok().and_then(|liste| premier(&liste)).unwrap_or(k)

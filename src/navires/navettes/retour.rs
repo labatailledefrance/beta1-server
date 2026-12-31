@@ -28,9 +28,10 @@ use super::reprise::{self, Reprise};
 use super::{A_POSTE, GREVE_INTROUVABLE, PERIODE};
 use crate::aeronefs::Aeronef;
 use crate::aeronefs::heliportage::Heliportage;
-use crate::app::{Tick, secondes, ticks_de};
+use crate::app::{Tick, a_son_tour, secondes, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::commandement::Organigramme;
+use crate::horaire;
 use crate::logistique::Depots;
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::Poste;
@@ -217,7 +218,7 @@ pub fn mener(
     (mut ordres, mut transbordes): (MessageWriter<OrdreJoueur>, MessageWriter<Transborde>),
     mut commands: Commands,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) {
         return;
     }
     let en_vol = || helicos.iter().filter_map(|(a, h)| Some((h.0.filter(|r| r.retour)?.navire, a.numero)));
@@ -338,7 +339,7 @@ pub fn annoncer(
     navires: Query<(&Navire, &Nage, &OrdreNavire)>,
     mut arrets: MessageWriter<Arret>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) {
         return;
     }
     let greve = Greve { actives: &actives, tiles: &tiles };

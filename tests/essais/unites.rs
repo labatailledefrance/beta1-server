@@ -510,6 +510,8 @@ fn itineraire_suivi_par_le_reseau() {
     let mut ordre = client(&url);
     envoyer(&mut ordre, vec![0], Consigne::Rejoindre { but });
     jusqu_a(&mut a, |a| {
+        // Le calcul dure plus que le sommeil du thread qui envoie : plus vite, on ne le verrait pas passer.
+        std::thread::sleep(std::time::Duration::from_millis(10));
         lire(a, &mut recus);
         recus.last().is_some_and(|r| r.0 == EtatItineraire::Pret)
     });

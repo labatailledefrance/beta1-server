@@ -23,10 +23,11 @@ use beta1_common::geo::Pos;
 use beta1_common::tile::sections::GRID;
 
 use crate::aeronefs::{DemandeEmbarquement, Embarque, SoutesAeronefs};
-use crate::app::{Phase, Tick, secondes};
+use crate::app::{Phase, Tick, a_son_tour, secondes};
 use crate::catalogue::Catalogue;
 use crate::descente::{Descente, Occupees};
 use crate::etat::Inscrire;
+use crate::horaire;
 use crate::logistique::Service;
 use crate::navigation::escales::Escales;
 use crate::passagers::{Passager, charges};
@@ -206,13 +207,14 @@ fn accoster(
     mut quais: ResMut<Quais>,
     (mut activer, mut finis): (MessageWriter<ActiverTile>, MessageWriter<TousATerre>),
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) {
         return;
     }
     let lieux = &escales.tenue.lieux;
     let greve = Greve { actives: &actives, tiles: &tiles };
-    // Lus une fois pour tous ceux qui s'arrêtent : ils sont à trier parmi tous les lieux du pays.
-    let ports: Vec<(u32, Pos)> = escales.ports().collect();
+    // Lus une fois pour tous ceux qui s'arrêtent : ils sont à trier parmi tous les lieux du pays, et peu sont tenus.
+    let tenus = escales.ports().filter(|&(k, _)| escales.tenue.tenu(k));
+    let ports: Vec<(u32, Pos, f32)> = tenus.filter_map(|(k, p)| Some((k, p, escales.escale(k)?.1.portee))).collect();
     let mut a_quai = BTreeMap::new();
     let mut attendues = BTreeSet::new();
     for a in arrets.read() {
@@ -241,8 +243,10 @@ fn accoster(
             let (lieu, centre) = match ici {
                 Some(k) => (k, lieux.position(k).filter(|_| ouvert(k))?),
                 None => {
-                    let ouverts = ports.iter().copied().filter(|&(k, _)| ouvert(k));
-                    ouverts.min_by(|x, y| a.pos.distance(x.1).total_cmp(&a.pos.distance(y.1)).then(x.0.cmp(&y.0)))?
+                    let proches = ports.iter().map(|&(k, p, portee)| (a.pos.distance(p), k, p, portee));
+                    let a_portee = proches.filter(|(d, _, _, portee)| d <= portee);
+                    let port = a_portee.min_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)))?;
+                    (port.1, port.2)
                 }
             };
             let rayon = lieux.genre(&catalogue, lieu)?.rayon;
@@ -298,7 +302,7 @@ fn embarquer(
 ) {
     let demandes: BTreeSet<(u32, u32)> =
         lues.read().filter(|d| quais.a_quai.contains_key(&d.vehicule)).map(|d| (d.vehicule, d.unite)).collect();
-    if demandes.is_empty() || !tick.0.is_multiple_of(PERIODE) {
+    if demandes.is_empty() || !a_son_tour(tick.0, PERIODE, horaire::QUAIS) {
         return;
     }
     let candidates: BTreeSet<u32> = demandes.iter().map(|d| d.1).collect();
@@ -336,7 +340,7 @@ fn mettre_a_terre(
     mut descente: Descente,
     mut finis: MessageWriter<TousATerre>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) || !quais.a_quai.values().any(|q| q.debarque) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) || !quais.a_quai.values().any(|q| q.debarque) {
         return;
     }
     let mut occupees = Occupees::default();
@@ -367,11 +371,13 @@ fn rapatrier(
     a_bord: Query<(&Unite, &ABord, &Sante)>,
     mut partis: MessageWriter<Rapatrie>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) || !quais.a_quai.values().any(|q| q.outre_mer) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) || !quais.a_quai.values().any(|q| q.outre_mer) {
         return;
     }
     let mut blesses: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
-    for (u, b, _) in a_bord.iter().filter(|(_, _, s)| s.blesse_guerre) {
+    let outre_mer: BTreeSet<u32> = quais.a_quai.iter().filter(|(_, q)| q.outre_mer).map(|(&n, _)| n).collect();
+    // Le contenant d'abord : la plupart de ceux qui sont à bord n'y sont pas à quai, et on ne lit pas leur santé.
+    for (u, b, _) in a_bord.iter().filter(|(_, b, s)| outre_mer.contains(&b.vehicule) && s.blesse_guerre) {
         blesses.entry(b.vehicule).or_default().insert(u.numero);
     }
     for (contenant, siens) in blesses {

@@ -26,10 +26,11 @@ use crate::aeronefs::entretien::Potentiel;
 use crate::aeronefs::heliportage::Heliportage;
 use crate::aeronefs::navette::NavetteLargage;
 use crate::aeronefs::{Aeronef, Cellule, Emport, MissionFret, OrdreVol, Vol};
-use crate::app::{Phase, Tick};
+use crate::app::{Phase, Tick, a_son_tour};
 use crate::catalogue::{Catalogue, TypeAeronef};
 use crate::colonisation::convois::ColonsABord;
 use crate::fret::Voyage;
+use crate::horaire;
 use crate::logistique::{Cargaison, Depot, Depots};
 use crate::navires::fret::LiaisonFret;
 use crate::navires::{Embarquee, Nage, Navire, OrdreNavire};
@@ -50,11 +51,14 @@ pub struct TransportsPlugin;
 
 impl Plugin for TransportsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Transports>().add_systems(
-            FixedUpdate,
-            relever.in_set(Phase::Sortie).in_set(Releves).run_if(|tick: Res<Tick>| tick.0.is_multiple_of(PERIODE)),
-        );
+        app.init_resource::<Transports>()
+            .add_systems(FixedUpdate, relever.in_set(Phase::Sortie).in_set(Releves).run_if(a_leur_tour));
     }
+}
+
+/// C'est le tick du relevé.
+fn a_leur_tour(tick: Res<Tick>) -> bool {
+    a_son_tour(tick.0, PERIODE, horaire::TRANSPORTS)
 }
 
 /// Relevé des transports (phase Sortie) : qui l'envoie se range après.

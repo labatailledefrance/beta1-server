@@ -370,6 +370,8 @@ fn debandade_puis_ressaisie() {
     app::avancer_de(&mut a, 20);
     let s = sante(&mut a, 3).unwrap();
     assert!(s.debandade.is_some() && !s.peut_tirer());
+    // Les alertes ont leur tick dans la seconde : celle-ci suit au tour d'après.
+    app::avancer_de(&mut a, 20);
     assert!(alertes(&a).contains(&(3, GenreAlerte::Debandade)));
     changer(&mut a, &[3], |s| s.moral = 0.5);
     app::avancer_de(&mut a, 20);

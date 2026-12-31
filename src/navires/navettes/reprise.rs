@@ -14,8 +14,9 @@ use bevy::prelude::*;
 use beta1_common::protocol::EtapeNavette;
 
 use super::super::{Cale, Nage, Navette, Navire, OrdreNavire, etrave};
-use crate::app::{Tick, ticks_de};
+use crate::app::{Tick, a_son_tour, ticks_de};
 use crate::catalogue::Catalogue;
+use crate::horaire;
 use crate::logistique::{DemandeDeFret, Depot, Depots, Manutention, Stock, VIDE};
 
 /// Un dépôt à moins de cela de l'étrave (m) se charge : la largeur d'un grand estran, et de quoi être hors d'atteinte de la
@@ -106,7 +107,7 @@ pub fn puiser(
     navires: Query<(&Navire, Option<&Nage>, &OrdreNavire, &Cale)>,
     mut demandes: MessageWriter<DemandeDeFret>,
 ) {
-    if !tick.0.is_multiple_of(super::PERIODE) || navires.iter().all(|(_, _, o, _)| reprise(o).is_none()) {
+    if !a_son_tour(tick.0, super::PERIODE, horaire::QUAIS) || navires.iter().all(|(_, _, o, _)| reprise(o).is_none()) {
         return;
     }
     let mut tous: Vec<_> = navires.iter().collect();

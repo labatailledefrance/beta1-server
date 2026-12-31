@@ -748,9 +748,12 @@ fn broadcast_state(
         v.degats = (version, Arc::new(degats_vus(&degats, &gravats, &abattis)));
     }
     let (u, f, a, e) = (&mut *unites, &mut *flotte, &mut *armes, &mut *evenements);
+    let mesure = crate::mesure!("etat:zombies");
+    let tiles = zombies_vus(&actives, &zombies, (&catalogue, tick.0));
+    drop(mesure);
     let mut inst = Instantane {
         tick: tick.0,
-        tiles: zombies_vus(&actives, &zombies, (&catalogue, tick.0)),
+        tiles,
         densites: None,
         ecarts: None,
         unites: u.unites().clone(),
@@ -797,12 +800,17 @@ fn broadcast_state(
         passants: passants.0.clone(),
     };
     if tick.0.is_multiple_of(PERIODE_DENSITES) {
+        let mesure = crate::mesure!("etat:feux");
         inst.feux = feux_vus(&shared, &incendies, &mut v.feux);
+        drop(mesure);
         inst.corps = corps_vus(&corps, &mut v.corps);
         inst.habitants = habitants_vus(&colonies, &mut v.habitants);
         inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
+        let mesure = crate::mesure!("etat:positions");
         inst.positions =
             Some(positions(tick.0, (&inst.unites, &inst.aeronefs), (&inst.navires, &inst.trains)).encode().into());
+        drop(mesure);
+        let _mesure = crate::mesure!("etat:ecarts");
         inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
     }
     let joueurs = shared.0.client_count().min(usize::from(u16::MAX)) as u16;

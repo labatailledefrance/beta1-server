@@ -81,7 +81,7 @@ use beta1_common::protocol::{AlerteVue, C_BLOQUE, Demande, EtatVote, GenreAlerte
 
 use crate::aeronefs::avion::Avion;
 use crate::aeronefs::{Aeronef, Touches, Vol, entretien, plafond};
-use crate::app::{Phase, Tick, ticks_de};
+use crate::app::{Phase, Tick, a_son_tour, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::colonisation::Menaces;
 use crate::colonisation::convois::EnAttente;
@@ -91,6 +91,7 @@ use crate::constructions::vie::Detruites;
 use crate::dissuasion::Votes;
 use crate::energie::Courant;
 use crate::explosions::Nucleaires;
+use crate::horaire;
 use crate::largages::PlateformesEnVol;
 use crate::logistique::{Depot, Depots};
 use crate::navires::houle;
@@ -371,7 +372,7 @@ fn relever(
     (votes, nucleaires, ponts, routes, meteo): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>, ParLeTemps),
     mut alertes: ResMut<Alertes>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::ALERTES) {
         return;
     }
     let mut liste: Vec<Releve> = unites.iter().collect();

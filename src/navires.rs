@@ -59,13 +59,14 @@ use beta1_common::protocol::{
 use beta1_common::tile::codes::OCC_SEA;
 use beta1_common::tile::passage::altitude_case;
 
-use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::app::{Phase, ScenarioEnCours, Tick, a_son_tour};
 use crate::catalogue::Catalogue;
 use crate::colonisation::ColonsABord;
 use crate::commandement::constitues::Appartenance;
 use crate::commandement::parcours::{Marche, Releve};
 use crate::descente::{Descente, Occupees};
 use crate::etat::Inscrire;
+use crate::horaire;
 use crate::logistique::{Depots, DepotsPrets, Manutention, Stock};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::RouteMer;
@@ -656,7 +657,7 @@ pub fn annoncer(
     navires: Query<(&Navire, &Nage, &OrdreNavire, Option<&ColonsABord>)>,
     mut arrets: MessageWriter<Arret>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) {
         return;
     }
     arrets.write_batch(navires.iter().filter_map(|(n, nage, ordre, colons)| {
