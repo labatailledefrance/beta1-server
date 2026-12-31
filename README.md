@@ -102,6 +102,7 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `LBDF_JOURNAL_SUIVI` | Fichier des numéros d'entités à suivre, relu toutes les 5 s (voir « Suivre une entité ») | aucun |
 | `--otel` ou `LBDF_OTEL=1` | Télémétrie : journaux, métriques et traces exportés en OpenTelemetry (voir « Télémétrie ») | éteinte |
 | `--profilage` ou `LBDF_PROFILAGE=1` | Chronomètre chaque système : au bilan des ticks, aux métriques et aux traces des ticks lents | éteint |
+| `--a-la-file` ou `LBDF_A_LA_FILE=1` | Les systèmes l'un après l'autre, au lieu d'en mener plusieurs de front ; leurs boucles se partagent toujours les threads. Même partie, au bit près | éteint |
 | `--help`, `--version` | Aide, version | |
 
 Le monde avance en temps réel : le tick 0 est l'heure du démarrage, recalée à la reprise d'un instantané (le monde dort pendant l'arrêt). Pour jouer en local, le client se connecte avec `LBDF_WS=ws://127.0.0.1:7425` (voir le [README du client](https://github.com/labatailledefrance/beta1-client/blob/main/README.md)). Le déploiement en production (Kubernetes, chart Helm) est décrit dans [beta1-helm](https://github.com/labatailledefrance/beta1-helm/blob/main/README.md).

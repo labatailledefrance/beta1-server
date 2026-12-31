@@ -679,14 +679,15 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         app.add_plugins(ReprisePlugin(r));
     }
     if threads == 1 {
-        en_sequence(&mut app);
+        a_la_file(&mut app);
     }
     app
 }
 
-/// Les systèmes l'un après l'autre, sans ordonnanceur à payer à chaque tick : pour un seul thread. Le test de déterminisme
-/// compare donc aussi l'exécution séquentielle à la parallèle.
-fn en_sequence(app: &mut App) {
+/// Les systèmes l'un après l'autre, sans ordonnanceur à payer à chaque tick ; leurs boucles se partagent toujours les threads.
+/// Pour un seul thread, et sur demande (`--a-la-file`) : le test de déterminisme compare donc aussi l'exécution à la file à
+/// la parallèle. À appeler une fois tous les plugins ajoutés.
+pub fn a_la_file(app: &mut App) {
     for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
         schedule.set_executor(SingleThreadedExecutor::new());
     }

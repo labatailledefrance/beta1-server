@@ -1,11 +1,12 @@
 //! Marche des zombies (phase Mouvement) : ils errent, courent vers leur but, glissent le long des
 //! obstacles, et passent d'une tile à l'autre.
 //!
-//! 1. [`marcher`], en parallèle par tile : chaque zombie choisit son pas et le fait, dans l'ordre de sa
-//!    tile. Une tile ne lit et n'écrit que la sienne : comme des partitions d'une base, chacune a son
-//!    seul rédacteur, et personne n'attend personne. Qui en sort s'arrête au bord et s'inscrit
-//!    ([`Sortie`]).
-//! 2. [`passer`], une tile après l'autre, dans leur ordre : ceux qui sortent entrent chez la voisine, s'il
+//! 1. [`marcher`] : chaque zombie choisit son pas, en parallèle par tranches de [`TRANCHE`]. Il n'y regarde que lui, le
+//!    terrain et le champ : une horde de milliers de zombies dans une tile se partage entre les threads.
+//! 2. Il le fait, en parallèle par tile, dans l'ordre de la sienne, selon la place que lui laissent les autres. Une tile ne
+//!    lit et n'écrit que la sienne : comme des partitions d'une base, chacune a son seul rédacteur, et personne n'attend
+//!    personne. Qui en sort s'arrête au bord et s'inscrit ([`Sortie`]).
+//! 3. [`passer`], une tile après l'autre, dans leur ordre : ceux qui sortent entrent chez la voisine, s'il
 //!    y a de la place.
 //!
 //! Le résultat ne dépend donc pas du nombre de threads.
@@ -17,13 +18,36 @@ use beta1_common::rng::{hash3, uniform};
 
 use super::entassement::{self, Grimpeur};
 use super::migration::{self, Inertes};
-use super::veille::Rythme;
-use super::{Etat, PAR_CASE, Stocks, Zombie, Zombies, champs, chasse, par_tile, peuplees, rangees};
+use super::veille::{Eveil, Rythme};
+use super::{Etat, PAR_CASE, Peuplee, SUR_PLACE, Stocks, Zombie, Zombies, champs, chasse, peuplees, rangees};
 use crate::app::{DT, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, TypeZombie};
 use crate::corps::Corps;
+use crate::paquets::en_parallele;
 use crate::tiles::terrain::{self, P_ZOMBIE, Terrain};
 use crate::tiles::{Donnees, TileActive, TilesActives};
+
+/// Zombies d'une tile qui choisissent leur pas d'un seul tenant : assez pour qu'un thread de plus vaille la peine.
+const TRANCHE: usize = 512;
+
+/// Le pas que veut faire un zombie.
+struct Pas {
+    /// Son rang dans la liste de sa tile.
+    rang: usize,
+    /// Le pas (m), et les ticks qu'il couvre.
+    pas: [f32; 2],
+    duree: u32,
+}
+
+/// Des zombies qui se suivent dans la liste de leur tile, et les pas qu'ils veulent faire.
+struct Tranche<'a> {
+    tile: &'a TileActive,
+    eveil: Eveil,
+    /// Rang du premier.
+    premier: usize,
+    zombies: &'a mut [Zombie],
+    pas: Vec<Pas>,
+}
 
 /// Un zombie passe dans une autre tile.
 #[derive(Debug, Clone, Copy)]
@@ -37,7 +61,7 @@ pub(super) struct Sortie {
     grimpeur: Grimpeur,
 }
 
-/// Marche dans chaque tile, en parallèle. En veille profonde, un zombie ne fait un pas que quand vient son tour (A-01).
+/// Marche dans chaque tile. En veille profonde, un zombie ne fait un pas que quand vient son tour (A-01).
 pub(super) fn marcher(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
@@ -48,22 +72,66 @@ pub(super) fn marcher(
 ) {
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let rythmes = Rythme::tous(catalogue.zombies());
-    par_tile(peuplees(&mut tiles, |z| z.sorties.clear()), |tile, z| {
-        let _m = crate::mesure!("marcher:tile");
-        let champs = champs.dans(tile.id);
-        for (rang, zombie) in z.liste.iter_mut().enumerate() {
-            // Le genre vient du scénario, validé au chargement : toujours dans le catalogue.
-            let genre = zombie.genre.0 as usize;
-            let Some(duree) = rythmes[genre].pas(zombie, z.eveil, tick.0) else { continue };
-            let tz = &catalogue.zombies()[genre];
-            let (cap, pas) = match direction(zombie, tz, tile, &champs, (tick.0, graine)) {
-                Some(dir) => pas_de_course(zombie, tz, &tile.terrain, dir),
-                None => pas_d_errance(zombie, tz, &tile.terrain, (tick.0, duree), graine),
-            };
-            zombie.cap = cap;
-            z.sorties.extend(avancer((rang, zombie), tz, (pas, duree), tile, &mut z.occupation, &corps));
-        }
-    });
+    let mut tiles = peuplees(&mut tiles, |z| z.sorties.clear());
+    let choix = crate::mesure!("marcher:choisir");
+    let mut tranches: Vec<Tranche> = Vec::new();
+    for (tile, z) in &mut tiles {
+        let (tile, eveil) = (*tile, z.eveil);
+        let suivantes = z.liste.chunks_mut(TRANCHE).enumerate();
+        tranches.extend(suivantes.map(|(n, zombies)| Tranche {
+            tile,
+            eveil,
+            premier: n * TRANCHE,
+            zombies,
+            pas: Vec::new(),
+        }));
+    }
+    en_parallele(
+        &mut tranches,
+        SUR_PLACE,
+        |x| x.zombies.len(),
+        |x| {
+            let champs = champs.dans(x.tile.id);
+            for (k, zombie) in x.zombies.iter_mut().enumerate() {
+                // Le genre vient du scénario, validé au chargement : toujours dans le catalogue.
+                let genre = zombie.genre.0 as usize;
+                let Some(duree) = rythmes[genre].pas(zombie, x.eveil, tick.0) else { continue };
+                let tz = &catalogue.zombies()[genre];
+                let (cap, pas) = match direction(zombie, tz, x.tile, &champs, (tick.0, graine)) {
+                    Some(dir) => pas_de_course(zombie, tz, &x.tile.terrain, dir),
+                    None => pas_d_errance(zombie, tz, &x.tile.terrain, (tick.0, duree), graine),
+                };
+                zombie.cap = cap;
+                x.pas.push(Pas { rang: x.premier + k, pas, duree });
+            }
+        },
+    );
+    drop(choix);
+    let _marche = crate::mesure!("marcher:avancer");
+    let choisis: Vec<Vec<Pas>> = tranches.into_iter().map(|x| x.pas).collect();
+    let mut choisis = choisis.into_iter();
+    // Les pas de chaque tile, dans l'ordre de sa liste ; où personne n'en fait, il n'y a rien à faire.
+    let mut tiles: Vec<(Peuplee, Vec<Pas>)> = tiles
+        .into_iter()
+        .map(|(tile, z)| {
+            let n = z.liste.len().div_ceil(TRANCHE);
+            ((tile, z), choisis.by_ref().take(n).flatten().collect())
+        })
+        .collect();
+    tiles.retain(|(_, pas)| !pas.is_empty());
+    en_parallele(
+        &mut tiles,
+        SUR_PLACE,
+        |(_, pas)| pas.len(),
+        |((tile, z), pas)| {
+            let z = &mut **z;
+            for p in pas.iter() {
+                let zombie = &mut z.liste[p.rang];
+                let tz = &catalogue.zombies()[zombie.genre.0 as usize];
+                z.sorties.extend(avancer((p.rang, zombie), tz, (p.pas, p.duree), tile, &mut z.occupation, &corps));
+            }
+        },
+    );
 }
 
 /// Direction de la course de `zombie` ; `None` : il erre. Loin du but, la pente du champ contourne les obstacles ;

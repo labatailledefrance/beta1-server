@@ -195,6 +195,8 @@ fn lancer(grille: Grille, sources: Vec<[i32; 2]>) -> Receiver<Champ> {
         let envoi = envoi.clone();
         let (grille, sources) = (grille.clone(), sources.clone());
         move || {
+            // Ceux qu'il lance pour l'aider en héritent.
+            crate::priorite::en_retrait();
             let _ = envoi.send(calculer(&grille, &sources));
         }
     };

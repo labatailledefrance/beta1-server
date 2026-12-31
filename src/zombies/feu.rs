@@ -18,12 +18,13 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::nucleaire::CAL_CM2;
 use beta1_common::rng::{hash3, uniform};
 
-use super::Zombies;
+use super::{SUR_PLACE, Zombies};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::corps::Tombe;
 use crate::explosions::{Eclair, Explosion, seuils_victimes};
 use crate::incendies::{Allumage, Incendies};
+use crate::paquets::en_parallele;
 use crate::tiles::terrain;
 use crate::tiles::{Donnees, TileActive, TilesActives};
 
@@ -70,13 +71,21 @@ pub fn bruler(
 ) {
     let t = tick.0;
     let mut morts = 0;
-    for &e in actives.0.values() {
+    let feu = |tile: &TileActive| incendies.tuile(tile.id).filter(|f| f.nb_en_feu > 0);
+    // Presque partout, rien ne brûle et personne n'est en feu : le savoir demande de les regarder tous, à la fois.
+    let mut presents: Vec<(Entity, usize, bool)> =
+        actives.0.values().filter_map(|&e| Some((e, tiles.get(e).ok()?.1.liste.len(), false))).collect();
+    en_parallele(
+        &mut presents,
+        SUR_PLACE,
+        |&(_, nombre, _)| nombre,
+        |(e, _, brule)| {
+            *brule = tiles.get(*e).is_ok_and(|(tile, z)| feu(tile).is_some() || z.liste.iter().any(|x| x.brule != 0));
+        },
+    );
+    for (e, ..) in presents.into_iter().filter(|&(_, _, brule)| brule) {
         let Ok((tile, mut z)) = tiles.get_mut(e) else { continue };
-        let feu = incendies.tuile(tile.id).filter(|f| f.nb_en_feu > 0);
-        // Rien ne brûle dans la tile et personne n'y est en feu : rien à faire.
-        if feu.is_none() && z.liste.iter().all(|x| x.brule == 0) {
-            continue;
-        }
+        let feu = feu(tile);
         let z = &mut *z;
         let mut k = 0;
         while k < z.liste.len() {
