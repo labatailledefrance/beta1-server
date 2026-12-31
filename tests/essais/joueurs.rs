@@ -13,6 +13,7 @@ use beta1_server::aeronefs::{Aeronef, Vol};
 use beta1_server::app::{self, Monde, Tick, secondes};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::explosions::Tir;
+use beta1_server::horaire::LOINTAIN;
 use beta1_server::incendies::Allumage;
 use beta1_server::navires::{Nage, Navire};
 use beta1_server::reseau::etat::PERIODE_ETAT;
@@ -81,9 +82,9 @@ fn jusqu_a(a: &mut App, j: &mut Joueur, quoi: &str, mut f: impl FnMut(&Joueur) -
         if f(j) {
             return;
         }
-        // Lu à la seconde ronde : ce qui ne part que toutes les deux secondes est dans un état sur deux, même si ceux d'entre
-        // deux se perdent.
-        let ecart = j.tick.map_or(0, |t| t % secondes(1));
+        // Lu au tick de ce qui se voit de loin, qui ne part que toutes les deux secondes : il est dans un état sur deux,
+        // même si ceux d'entre deux se perdent.
+        let ecart = j.tick.map_or(0, |t| (t + secondes(1) - LOINTAIN) % secondes(1));
         app::avancer_de(a, (secondes(1) - PERIODE_ETAT).saturating_sub(ecart));
         j.etat(a);
         comme_le_monde(a, j);

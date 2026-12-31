@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use super::{ABord, EquipagesMordus, Unite};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
+use crate::paquets::parcourir;
 use crate::sante::Sante;
 use crate::vehicules::Carburant;
 
@@ -32,8 +33,12 @@ pub(super) fn relever(
     };
     let mut arretes: BTreeSet<u32> = vehicules.iter().filter(a_conduire).map(|u| u.numero).collect();
     if !arretes.is_empty() {
-        for (a, _) in a_bord.iter().filter(|(_, s)| s.is_none_or(Sante::peut_travailler)) {
-            arretes.remove(&a.vehicule);
+        // Presque tous sont à bord de la flotte : les quelques-uns qui conduisent, parmi des dizaines de milliers.
+        let conduit = |(a, s): (&ABord, Option<&Sante>)| {
+            (arretes.contains(&a.vehicule) && s.is_none_or(Sante::peut_travailler)).then_some(a.vehicule)
+        };
+        for vehicule in parcourir(&a_bord, conduit) {
+            arretes.remove(&vehicule);
         }
     }
     // Écrit s'il change : la vue ne revoit les véhicules qu'à ce moment.

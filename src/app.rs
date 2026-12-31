@@ -1,7 +1,7 @@
 //! L'`App` de simulation et le flux d'un tick : le seul endroit où le lire (F-01).
 //!
 //! Bevy sans rendu (`MinimalPlugins`), 20 Hz, les systèmes l'un après l'autre, leurs
-//! boucles sur tous les threads ([`ALaFilePlugin`]). Un tick parcourt toujours les mêmes
+//! boucles sur tous les threads ([`regler_schedule`]). Un tick parcourt toujours les mêmes
 //! [`Phase`], dans le même ordre, comme un paquet traverse une chaîne netfilter. Chaque
 //! plugin range ses systèmes dans une phase ; dans une phase, deux systèmes qui touchent la même
 //! donnée doivent déclarer leur ordre : la détection d'ambiguïté de Bevy est
@@ -448,10 +448,13 @@ fn noter(finies: &[Finie], ms: f32, entites: u32, heure: Option<i64>) {
     }
 }
 
-/// Rend l'ambiguïté fatale dans un schedule du jeu.
-fn ambiguite_en_erreur(app: &mut App, label: impl ScheduleLabel) {
+/// Règle un schedule du tick : l'ambiguïté y est fatale, et les systèmes y passent l'un après l'autre ; ce sont leurs
+/// boucles qui se partagent les threads. De front, ils se disputaient les mêmes threads pour des boucles déjà parallèles, et
+/// chacun payait son passage par l'ordonnanceur : à 250 joueurs, le tick médian durait un tiers de plus.
+fn regler_schedule(app: &mut App, label: impl ScheduleLabel) {
     app.edit_schedule(label, |s| {
         s.set_build_settings(ScheduleBuildSettings { ambiguity_detection: LogLevel::Error, ..default() });
+        s.set_executor(SingleThreadedExecutor::new());
     });
 }
 
@@ -568,13 +571,12 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
             .set(TaskPoolPlugin { task_pool_options: TaskPoolOptions::with_num_threads(threads) })
             .set(ScheduleRunnerPlugin::run_loop(wait)),
     );
-    app.add_plugins(ALaFilePlugin);
     app.insert_resource(Time::<Fixed>::from_duration(tick_duration()));
-    ambiguite_en_erreur(&mut app, FixedFirst);
-    ambiguite_en_erreur(&mut app, FixedPreUpdate);
-    ambiguite_en_erreur(&mut app, FixedUpdate);
-    ambiguite_en_erreur(&mut app, FixedPostUpdate);
-    ambiguite_en_erreur(&mut app, FixedLast);
+    regler_schedule(&mut app, FixedFirst);
+    regler_schedule(&mut app, FixedPreUpdate);
+    regler_schedule(&mut app, FixedUpdate);
+    regler_schedule(&mut app, FixedPostUpdate);
+    regler_schedule(&mut app, FixedLast);
     use Phase::*;
     app.configure_sets(
         FixedUpdate,
@@ -688,22 +690,6 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         app.add_plugins(ReprisePlugin(r));
     }
     app
-}
-
-/// Les systèmes l'un après l'autre ; ce sont leurs boucles qui se partagent les threads. De front, ils se disputaient les
-/// mêmes threads pour des boucles déjà parallèles, et chacun payait son passage par l'ordonnanceur : à 250 joueurs, le tick
-/// médian durait un tiers de plus.
-struct ALaFilePlugin;
-
-impl Plugin for ALaFilePlugin {
-    fn build(&self, _: &mut App) {}
-
-    /// Une fois tous les plugins ajoutés, avec leurs schedules.
-    fn finish(&self, app: &mut App) {
-        for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
-            schedule.set_executor(SingleThreadedExecutor::new());
-        }
-    }
 }
 
 fn avancer(mut tick: ResMut<Tick>) {

@@ -35,10 +35,8 @@
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
-use bevy::ecs::batching::BatchingStrategy;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
-use bevy::utils::Parallel;
 
 use beta1_common::emprise::Emprise;
 use beta1_common::fumee::maille;
@@ -56,7 +54,7 @@ use crate::colons::{ColonZombifie, Colonies};
 use crate::incendies::fumee::Voiles;
 use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
-use crate::paquets::en_parallele;
+use crate::paquets::{en_parallele, parcourir};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain;
 use crate::tiles::{TileActive, TilesActives};
@@ -199,9 +197,6 @@ type Humain = (u32, Pos, f32, bool);
 /// Ce qu'on lit d'une unité pour savoir d'où elle se voit.
 type Visible = (&'static Unite, &'static Mobile, Option<&'static Postee>);
 
-/// Unités relues au moins par tâche.
-const LOT_HUMAINS: usize = 1_000;
-
 /// La tile `t` et celles qui sont à moins de `portee` m d'elle, de côté.
 fn voisines(t: TileId, portee: f32) -> impl Iterator<Item = TileId> {
     let n = (portee / TILE_SIZE).ceil() as i32;
@@ -227,19 +222,14 @@ impl Presents {
             let tile = pos.normalized().tile;
             utiles.contains(&tile).then(|| (tile, (numero, pos, hauteur, lumieres.eclaire(pos))))
         };
-        // Chaque thread relit une part de l'armée ; [`Presents::autour`] range par numéro ceux qu'il rend.
-        let mut releves = Parallel::<Vec<(TileId, Humain)>>::default();
-        let lots = BatchingStrategy::new().min_batch_size(LOT_HUMAINS);
-        unites.par_iter().batching_strategy(lots).for_each_init(
-            || releves.borrow_local_mut(),
-            |releves, (u, m, p)| {
-                let (pos, hauteur) = p.map_or((m.pos, 0.0), |p| (p.tour, p.hauteur));
-                releves.extend(vu(u.numero, pos, hauteur));
-            },
-        );
+        // [`Presents::autour`] range par numéro ceux qu'il rend.
+        let a_terre = parcourir(unites, |(u, m, p)| {
+            let (pos, hauteur) = p.map_or((m.pos, 0.0), |p| (p.tour, p.hauteur));
+            vu(u.numero, pos, hauteur)
+        });
         let mut par_tile: HashMap<TileId, Vec<Humain>> = HashMap::default();
         let a_bord = abordables.iter().filter_map(|x| vu(x.numero, x.entree, 0.0));
-        for (tile, x) in releves.iter_mut().flat_map(std::mem::take).chain(a_bord) {
+        for (tile, x) in a_terre.into_iter().chain(a_bord) {
             par_tile.entry(tile).or_default().push(x);
         }
         Presents(par_tile)
@@ -544,19 +534,7 @@ pub fn contacts(
     // Les humains entrés dans un bâtiment ne sont pas mordus devant la porte : les zombies y
     // entrent ([`super::batiments`]) ; ceux d'une tour de guet non plus, tant qu'elle tient.
     let exposee = |(u, m): &(&Unite, &Mobile)| ouvert(u).map_or_else(|| !tranquille(m.pos), |ouvert| ouvert && seconde);
-    // Toute l'armée à regarder, pour les quelques-uns qu'un zombie approche : chaque thread en relève une part.
-    let mut releves = Parallel::<Vec<(&Unite, &Mobile)>>::default();
-    let lots = BatchingStrategy::new().min_batch_size(LOT_HUMAINS);
-    unites.par_iter().batching_strategy(lots).for_each_init(
-        || releves.borrow_local_mut(),
-        |releves, x| {
-            if exposee(&x) {
-                releves.push(x);
-            }
-        },
-    );
-    let mut liste: Vec<(&Unite, &Mobile)> = Vec::new();
-    releves.drain_into(&mut liste);
+    let mut liste: Vec<(&Unite, &Mobile)> = parcourir(&unites, |x| exposee(&x).then_some(x));
     liste.sort_unstable_by_key(|x| x.0.numero);
     for (u, m) in liste {
         let morsure = |genre| Morsure { unite: u.numero, genre };

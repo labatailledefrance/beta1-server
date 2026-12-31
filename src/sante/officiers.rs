@@ -11,8 +11,9 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 
-use super::{Lue, Personne, Registre};
+use super::{Lue, Personne, Registre, SUR_PLACE};
 use crate::catalogue::Catalogue;
+use crate::paquets::relever;
 
 /// Un officier au sol, en état de commander.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -39,11 +40,15 @@ impl Officiers {
         if lues.iter().all(|l| l.mobile.is_none()) {
             return v;
         }
-        for (.., u, m, _, _, _, _, s) in registre.officiers.values().filter_map(|&e| personnes.get(e).ok()) {
-            let portee = catalogue.unite(u.genre).map_or(0.0, |t| t.commandement);
-            if let Some(m) = m.filter(|_| portee > 0.0 && s.peut_travailler()) {
-                v.ajouter(Officier { numero: u.numero, pos: m.pos, portee });
-            }
+        let entites: Vec<Entity> = registre.officiers.values().copied().collect();
+        let present = |&e: &Entity| {
+            let (.., u, m, _, _, _, _, s) = personnes.get(e).ok()?;
+            let portee = catalogue.unite(u.genre)?.commandement;
+            let m = m.filter(|_| portee > 0.0 && s.peut_travailler())?;
+            Some(Officier { numero: u.numero, pos: m.pos, portee })
+        };
+        for o in relever(&entites, SUR_PLACE, present) {
+            v.ajouter(o);
         }
         v
     }

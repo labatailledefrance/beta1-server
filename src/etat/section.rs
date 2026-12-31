@@ -104,22 +104,20 @@ type Ecrire<'a> = Box<dyn FnOnce(&mut Writer) + Send + 'a>;
 /// relisent d'affilée. La coupe ne suit que les données : l'empreinte ne dépend pas des threads.
 #[derive(Default)]
 pub struct Morceaux<'a> {
-    morceaux: Vec<Vec<Ecrire<'a>>>,
-    /// Taille estimée du dernier (octets).
-    dernier: usize,
+    /// Chacun, avec sa taille estimée (octets).
+    morceaux: Vec<(usize, Vec<Ecrire<'a>>)>,
 }
 
 impl<'a> Morceaux<'a> {
     /// Ajoute `ecrire`, qui écrit environ `taille` octets.
     pub fn ajouter(&mut self, taille: usize, ecrire: impl FnOnce(&mut Writer) + Send + 'a) {
-        if self.morceaux.is_empty() || self.dernier >= MORCEAU {
-            self.morceaux.push(Vec::new());
-            self.dernier = 0;
+        if self.morceaux.last().is_none_or(|m| m.0 >= MORCEAU) {
+            self.morceaux.push((0, Vec::new()));
         }
         if let Some(m) = self.morceaux.last_mut() {
-            m.push(Box::new(ecrire));
+            m.0 += taille;
+            m.1.push(Box::new(ecrire));
         }
-        self.dernier += taille;
     }
 
     /// Ajoute une valeur, courte.
@@ -154,12 +152,14 @@ impl<'a> Morceaux<'a> {
     pub fn section(self) -> Section {
         // Un seul : sur place.
         if self.morceaux.len() < 2 {
-            return Section::ecrite(|w| self.morceaux.into_iter().flatten().for_each(|ecrire| ecrire(w)));
+            return Section::ecrite(|w| self.morceaux.into_iter().flat_map(|m| m.1).for_each(|ecrire| ecrire(w)));
         }
         let ecrits: Vec<(Vec<u8>, blake3::Hash)> = ComputeTaskPool::get_or_init(TaskPool::default).scope(|s| {
-            for m in self.morceaux {
+            for (taille, m) in self.morceaux {
                 s.spawn(async move {
                     let mut w = Writer::default();
+                    // D'avance : agrandi au fil de l'écriture, le tampon serait recopié plusieurs fois.
+                    w.buf.reserve(taille);
                     m.into_iter().for_each(|ecrire| ecrire(&mut w));
                     let h = blake3::hash(&w.buf);
                     (w.buf, h)
