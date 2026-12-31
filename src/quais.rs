@@ -211,6 +211,8 @@ fn accoster(
     }
     let lieux = &escales.tenue.lieux;
     let greve = Greve { actives: &actives, tiles: &tiles };
+    // Lus une fois pour tous ceux qui s'arrêtent : ils sont à trier parmi tous les lieux du pays.
+    let ports: Vec<(u32, Pos)> = escales.ports().collect();
     let mut a_quai = BTreeMap::new();
     let mut attendues = BTreeSet::new();
     for a in arrets.read() {
@@ -236,11 +238,11 @@ fn accoster(
         let ouvert = |k: u32| (ici == Some(k) || escales.y_est(k, a.pos)) && escales.tenue.tenu(k);
         let garde = quais.a_quai.get(&a.contenant).copied().filter(|q| q.lieu.is_some_and(ouvert));
         let nouveau = || {
-            let ports = || escales.ports().filter(|&(k, _)| ouvert(k));
             let (lieu, centre) = match ici {
                 Some(k) => (k, lieux.position(k).filter(|_| ouvert(k))?),
                 None => {
-                    ports().min_by(|x, y| a.pos.distance(x.1).total_cmp(&a.pos.distance(y.1)).then(x.0.cmp(&y.0)))?
+                    let ouverts = ports.iter().copied().filter(|&(k, _)| ouvert(k));
+                    ouverts.min_by(|x, y| a.pos.distance(x.1).total_cmp(&a.pos.distance(y.1)).then(x.0.cmp(&y.0)))?
                 }
             };
             let rayon = lieux.genre(&catalogue, lieu)?.rayon;

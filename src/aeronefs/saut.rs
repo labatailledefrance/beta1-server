@@ -63,13 +63,13 @@ pub(super) fn relever(
 /// Fait sauter un parachutiste pour chaque point de l'axe que l'avion a passé : il quitte la soute.
 pub(super) fn larguer(
     numero: u32,
-    v: &Vol,
+    (v, derive): (&Vol, [f32; 2]),
     fr: &mut Frappe,
     s: Saut,
     (soute, sauteurs): (&mut Soute, &mut Sauteurs),
     sauts: &mut MessageWriter<Saute>,
 ) {
-    while a_l_aplomb(v, fr, s.intervalle) {
+    while a_l_aplomb((v, derive), fr, s.intervalle) {
         let Some(liste) = sauteurs.0.get_mut(&numero).filter(|x| !x.is_empty()) else {
             fr.larguees = fr.total;
             break;

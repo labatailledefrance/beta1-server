@@ -33,7 +33,7 @@ use beta1_common::formation::{NORD, dispositif};
 use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::protocol::Consigne;
 
-use crate::app::{Phase, Tick, secondes};
+use crate::app::{Phase, Tick, a_son_tour, secondes};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::commandement::{self, Decomposition, Organigramme};
 use crate::controle::{CommunesJeu, Controle};
@@ -47,6 +47,8 @@ use crate::zombies::{Etat, Stocks, Zombies};
 
 /// Période des choix (ticks) : 1 s.
 const PERIODE: u64 = secondes(1);
+/// Son tour dans la seconde ([`a_son_tour`]).
+const DECALAGE: u64 = 3;
 /// Une équipe s'arrête pour tirer à cette part de la portée de ses armes.
 const PART_DE_PORTEE: f32 = 0.6;
 /// Bornes de cette distance pour un zombie qui erre (m) : à bout portant, on se fait mordre ; de trop loin, un mur les
@@ -525,7 +527,7 @@ fn securiser(
     mut tiles: Local<BTreeMap<u32, Vec<TileId>>>,
     mut ordres: MessageWriter<OrdreJoueur>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, DECALAGE) {
         return;
     }
     let Some(c) = zone.controle.communes.as_deref() else { return };

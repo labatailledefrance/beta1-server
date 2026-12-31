@@ -650,7 +650,8 @@ fn en_vol(
             let fret = matches!(o, OrdreVol::Larguer { .. });
             let total = if fret { a_larguer } else { emport.nombre };
             let largue = Largue::de(catalogue, t, o, emport.chargement);
-            let voulu = axe::piloter(&mut av.frappe, largue, [de, fin], total, v, t);
+            let derive = largue.map_or([0.0; 2], |l| l.derive(ciel.meteo(v.pos).vent_ms()));
+            let voulu = axe::piloter(&mut av.frappe, (largue, derive), [de, fin], total, v, t);
             if let Some(fr) = av.frappe.filter(|_| largue.is_some_and(|l| l.touche_le_sol())) {
                 activer.write_batch(fr.tiles_manquantes(&pistes.actives).into_iter().map(ActiverTile));
             }
@@ -1016,8 +1017,10 @@ pub fn voler(
         MessageWriter<Ejecte>,
     ),
     (mut perdues, mut ecrases): (MessageWriter<Perdue>, MessageWriter<Ecrase>),
+    (horloge, meteo): (Res<Horloge>, Res<Meteo>),
     mut commands: Commands,
 ) {
+    let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let mut liste: Vec<_> = avions.iter_mut().collect();
     liste.sort_unstable_by_key(|(_, a, ..)| a.numero);
     for (e, a, vol, avion, reservoir, emport, ordre, (cargaison, soute)) in &mut liste {
@@ -1054,14 +1057,16 @@ pub fn voler(
                 info!(numero = a.numero, "avion : écopage fait");
             }
         }
-        // Une plateforme, ou un parachutiste, à l'aplomb de chaque point passé.
+        // Une plateforme, ou un parachutiste, pour chaque point de l'axe où il tomberait.
         if let (OrdreVol::Larguer { quoi, .. }, Some(fr)) = (**ordre, av.frappe.as_mut().filter(|fr| fr.sur_axe)) {
+            let largue = Largue::de(&catalogue, t, ordre, emport.chargement);
+            let derive = largue.map_or([0.0; 2], |l| l.derive(ciel.meteo(v.pos).vent_ms()));
             match (quoi, t.largage, t.saut, *cargaison) {
                 (Quoi::Fret, Some(l), _, Some(c)) => {
-                    axe::larguer_fret(a.numero, &catalogue, v, fr, l, c, &mut plateformes);
+                    axe::larguer_fret(a.numero, &catalogue, (v, derive), fr, l, c, &mut plateformes);
                 }
                 (Quoi::Passagers, _, Some(s), _) => {
-                    saut::larguer(a.numero, v, fr, s, (soute, &mut sauteurs), &mut sauts);
+                    saut::larguer(a.numero, (v, derive), fr, s, (soute, &mut sauteurs), &mut sauts);
                 }
                 _ => {}
             }

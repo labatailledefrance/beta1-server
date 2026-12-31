@@ -238,6 +238,17 @@ impl Plugin for LargagesPlugin {
     }
 }
 
+/// Durée de la descente sous voile depuis `hauteur` m, à `descente` m/s (s).
+fn duree(hauteur: f32, descente: f32) -> f32 {
+    (hauteur / descente.max(0.1)).max(DT)
+}
+
+/// Dérive d'une voile larguée à `hauteur` m : le vent `vent` (m/s) l'emporte tant qu'elle descend. L'avion la corrige
+/// ([`crate::aeronefs`]) : ce qu'il largue se pose sur l'axe de l'ordre.
+pub fn derive(vent: [f32; 2], hauteur: f32, descente: f32) -> [f32; 2] {
+    vent.map(|v| v * duree(hauteur, descente))
+}
+
 /// Un largage à ouvrir : de quoi fixer où et quand il touche le sol.
 struct Ouverture {
     de: Pos,
@@ -294,12 +305,12 @@ fn ouvrir(
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let heure = horloge.heure(tick.0);
     for l in &nouvelles {
-        let duree = (l.hauteur / l.descente.max(0.1)).max(DT);
-        let vent = meteo.au_point(l.de, heure).vent_ms();
+        let duree = duree(l.hauteur, l.descente);
+        let derive = derive(meteo.au_point(l.de, heure).vent_ms(), l.hauteur, l.descente);
         let id = hash3(graine ^ tick.0, l.graine.0, l.graine.1);
         let angle = uniform(id) * std::f32::consts::TAU;
         let ecart = DISPERSION * uniform(hash3(id, 1, 0)).sqrt();
-        let pos = l.de.offset([vent[0] * duree + ecart * angle.cos(), vent[1] * duree + ecart * angle.sin()]);
+        let pos = l.de.offset([derive[0] + ecart * angle.cos(), derive[1] + ecart * angle.sin()]);
         let ticks = (duree / DT).ceil().max(1.0) as u64;
         activer.write(ActiverTile(pos.normalized().tile));
         let numero = prochain.0;

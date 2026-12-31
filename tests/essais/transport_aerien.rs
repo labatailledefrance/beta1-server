@@ -13,7 +13,7 @@ use beta1_server::aeronefs::ravitaillement::EnRavitaillement;
 use beta1_server::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::Catalogue;
-use beta1_server::largages::{PlateformesEnVol, Voile};
+use beta1_server::largages::{self, PlateformesEnVol, Voile};
 use beta1_server::logistique::Depot;
 use beta1_server::unites::{ABord, Mobile, OrdreJoueur, Unite};
 
@@ -229,10 +229,11 @@ fn les_passagers_sautent_le_long_de_l_axe_et_reprennent_pied() {
         }
         sauts.len() == groupe.len()
     });
-    // Un tous les 25 m, sur l'axe ; à bord de son parachute, plus de l'avion.
+    // Un tous les 25 m, là d'où le vent, même faible, le porte sur l'axe ; à bord de son parachute, plus de l'avion.
     let (de, fin) = axe();
+    let derive = largages::derive(MeteoLocale::CALME.vent_ms(), 300.0, 6.0);
     for (k, &(unite, parachute, p)) in sauts.iter().enumerate() {
-        let v = de.vector_to(p);
+        let v = de.vector_to(p.offset(derive));
         assert!((v[0] - 25.0 * k as f32).abs() < 15.0 && v[1].abs() < 150.0, "saut {k} en {v:?}");
         assert!(porteur(&mut a, unite).is_none_or(|x| x == parachute));
     }
@@ -246,6 +247,22 @@ fn les_passagers_sautent_le_long_de_l_axe_et_reprennent_pied() {
     }
     // L'avion rentre se poser.
     jusqu_a(&mut a, 40_000, "l'avion posé", |a| aeronef(a, "a400m").1.phase == PhaseVol::Pose);
+}
+
+#[test]
+fn par_grand_vent_ils_touchent_terre_sur_l_axe() {
+    let mut a = monde_de(catalogue(""), 1);
+    // 12 m/s vers le nord-est : 850 m de dérive en cinquante secondes.
+    commun::meteo(&mut a, MeteoLocale { vent: [24, 24], ..MeteoLocale::CALME });
+    let (_, groupe) = part_larguer(&mut a);
+    jusqu_a(&mut a, 40_000, "l'avion vide", |a| aeronef(a, "a400m").3.nombre() == 0);
+    jusqu_a(&mut a, 1200, "tous au sol", |a| groupe.iter().all(|&n| position(a, n).is_some()));
+    let (de, fin) = axe();
+    for &n in &groupe {
+        let v = de.vector_to(position(&mut a, n).unwrap());
+        let sur_l_axe = (-100.0..de.distance(fin) + 100.0).contains(&v[0]) && v[1].abs() < 200.0;
+        assert!(sur_l_axe, "{n} au sol à {v:?} du début de l'axe");
+    }
 }
 
 #[test]

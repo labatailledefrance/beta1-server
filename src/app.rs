@@ -8,9 +8,10 @@
 //! en **erreur**, le serveur refuse de démarrer sinon (A-12).
 //!
 //! **Cadence** (A-02) : quand les ticks prennent plus que leur budget, le temps du jeu
-//! ralentit pour tous, par paliers ([`PALIERS`] : ×1, ×0,5, ×0,25, ×0,125), au lieu de
+//! ralentit pour tous, par paliers ([`PALIERS`] : de dixième en dixième), au lieu de
 //! rattraper son retard par rafales de ticks. Comme un serveur qui freine ses clients pour ne
-//! pas tomber. Le palier se règle sur la durée mesurée des ticks : il n'entre ni dans le hash
+//! pas tomber, et pas plus qu'il ne faut : il va droit au premier palier qui suffit, dans un sens
+//! comme dans l'autre. Le palier se règle sur la durée mesurée des ticks : il n'entre ni dans le hash
 //! d'état ni dans l'instantané (la simulation ne change pas, seul son rythme). Le retard pris
 //! sur l'heure réelle reste, comme pendant un arrêt (A-13) ; la reprise suivante le recale.
 //! Un tick très long mais isolé ne compte que pour [`PLAFOND`] fois son budget : il ne fait pas
@@ -105,13 +106,20 @@ pub fn tick_duration() -> Duration {
 pub const DT: f32 = 1.0 / TICKS_PER_SECOND as f32;
 
 /// Paliers de la cadence du temps, en pour cent du temps réel (A-02).
-pub const PALIERS: [u8; 4] = [100, 50, 25, 12];
+pub const PALIERS: [u8; 10] = [100, 90, 80, 70, 60, 50, 40, 30, 20, 12];
 
 /// Ticks de `n` secondes. Toute durée en ticks s'écrit ainsi, ou par [`fraction`] et
 /// [`ticks_de`], jamais en nombre de ticks : la cadence ne s'écrit qu'une fois, dans
 /// `TICKS_PER_SECOND` (règle `duree-en-ticks` d'analyse.toml).
 pub const fn secondes(n: u64) -> u64 {
     n * TICKS_PER_SECOND as u64
+}
+
+/// C'est le tour, au tick `tick`, d'un travail fait tous les `periode` ticks, `decalage` ticks après ceux qui se font à la
+/// seconde ronde. Les travaux lourds qui n'attendent rien les uns des autres se décalent ainsi, chacun à son tick : tous
+/// au même, ils le faisaient durer deux fois son budget, chaque seconde.
+pub const fn a_son_tour(tick: u64, periode: u64, decalage: u64) -> bool {
+    tick % periode == decalage % periode
 }
 
 /// Ticks de `num`/`den` seconde (`fraction(1, 2)` : une demi-seconde).
@@ -128,7 +136,7 @@ const LISSAGE: f32 = 1.0 / 40.0;
 /// Le palier descend quand les ticks prennent plus de cette part de leur budget.
 const SEUIL_BAS: f32 = 0.9;
 /// Il remonte quand ils prendraient moins de cette part du budget du palier au-dessus…
-const SEUIL_HAUT: f32 = 0.75;
+const SEUIL_HAUT: f32 = 0.8;
 /// … pendant ce nombre de ticks (20 s) : moins que les travaux faits toutes les 30 s, dont l'à-coup le retiendrait en bas.
 const TENUE_HAUT: u32 = secondes(20) as u32;
 /// Ticks au moins entre deux changements de palier (2 s).
@@ -315,6 +323,12 @@ impl Cadence {
         tick_duration().as_secs_f32() * 1000.0 * 100.0 / f32::from(PALIERS[k])
     }
 
+    /// Le palier le plus rapide dont les ticks prendraient au plus cette part du budget ; à défaut, le plus lent.
+    fn premier(&self, part: f32) -> usize {
+        let tient = |&k: &usize| self.charge_ms <= part * Cadence::budget(k);
+        (0..PALIERS.len()).find(tient).unwrap_or(PALIERS.len() - 1)
+    }
+
     /// Compte un tick de `ms` millisecondes ; rend le palier s'il change.
     pub fn compter(&mut self, ms: f32) -> Option<u8> {
         let ms = ms.min(PLAFOND * Cadence::budget(self.palier));
@@ -327,10 +341,10 @@ impl Cadence {
             self.marge = 0;
         }
         if self.depuis >= TENUE {
-            if self.charge_ms > SEUIL_BAS * Cadence::budget(self.palier) && self.palier + 1 < PALIERS.len() {
-                self.palier += 1;
+            if self.charge_ms > SEUIL_BAS * Cadence::budget(self.palier) {
+                self.palier = self.premier(SEUIL_BAS);
             } else if self.marge >= TENUE_HAUT {
-                self.palier -= 1;
+                self.palier = self.premier(SEUIL_HAUT);
             }
         }
         (self.palier != avant).then(|| {
@@ -736,13 +750,13 @@ mod tests {
             assert_eq!(c.compter(if k % 1200 == 600 { 4500.0 } else { 20.0 }), None, "tick {k}");
         }
         let mut c = Cadence::default();
-        // 60 ms par tick : au-delà de 90 % des 50 ms, il descend à ×0,5 après la tenue.
+        // 60 ms par tick : au-delà de 90 % des 50 ms, il descend après la tenue, droit au premier palier qui suffit.
         let changements: Vec<u8> = (0..100).filter_map(|_| c.compter(60.0)).collect();
-        assert_eq!(changements, [50]);
-        // À ×0,5, le budget est de 100 ms : 60 ms tiennent.
-        assert!((0..200).all(|_| c.compter(60.0).is_none()));
-        assert!((c.relative() - 0.5).abs() < 1e-6);
-        // 20 ms par tick : il remonte, mais seulement après 20 s de marge.
+        assert_eq!(changements, [70]);
+        // À ×0,7, le budget est de 71 ms : 60 ms tiennent.
+        assert!((0..2000).all(|_| c.compter(60.0).is_none()));
+        assert!((c.relative() - 0.7).abs() < 1e-6);
+        // 20 ms par tick : il remonte, d'un coup, mais seulement après 20 s de marge.
         let mut n = 0;
         let mut remonte = None;
         while remonte.is_none() && n < 2000 {
@@ -752,16 +766,17 @@ mod tests {
         assert_eq!(remonte, Some(100));
         assert!(n > TENUE_HAUT as usize, "{n} ticks");
         // Une partie chargée remonte aussi, avec un à-coup toutes les 30 s, et reste à ×1.
-        let mut c = Cadence { palier: 1, charge_ms: 35.0, ..Cadence::default() };
+        let mut c = Cadence { palier: 5, charge_ms: 35.0, ..Cadence::default() };
         let tous: Vec<u8> = (0..5000).filter_map(|k| c.compter(if k % 600 == 0 { 300.0 } else { 35.0 })).collect();
         assert_eq!(tous, [100]);
-        // Trop près de sa limite, elle attend : à ×1, elle redescendrait aussitôt.
-        let mut c = Cadence { palier: 1, charge_ms: 42.0, ..Cadence::default() };
-        assert!((0..5000).all(|_| c.compter(42.0).is_none()));
+        // Trop près de sa limite, elle s'arrête au palier d'en dessous : à ×1, elle redescendrait aussitôt.
+        let mut c = Cadence { palier: 5, charge_ms: 42.0, ..Cadence::default() };
+        let tous: Vec<u8> = (0..5000).filter_map(|_| c.compter(42.0)).collect();
+        assert_eq!(tous, [90]);
         // Très lent : il descend jusqu'au dernier palier, jamais plus bas.
         let mut c = Cadence { vitesse: 4, ..Cadence::default() };
         let tous: Vec<u8> = (0..1000).filter_map(|_| c.compter(2000.0)).collect();
-        assert_eq!(tous, [50, 25, 12]);
+        assert_eq!(tous, [20, 12]);
         assert!((c.relative() - 0.48).abs() < 1e-6);
     }
 

@@ -10,12 +10,15 @@ use bevy::prelude::*;
 use beta1_common::codec::{self, Reader, Writer};
 
 use super::{Depot, PERIODE_LIEUX, ProchainDepot};
-use crate::app::{ScenarioEnCours, Tick};
+use crate::app::{ScenarioEnCours, Tick, a_son_tour};
 use crate::catalogue::Catalogue;
 use crate::lieux::Tenue;
 use crate::mairies::Ruines;
 use crate::navires::{Nage, Navire};
 use crate::zombies::presence::Presence;
+
+/// Tour, dans la seconde, de l'ouverture des lieux ([`a_son_tour`]).
+const DECALAGE_LIEUX: u64 = 17;
 
 /// Dépôt inutilisable : un lieu qui n'a pas sa garnison ; une mairie, tant que des zombies sont dans son rayon, que
 /// personne ne l'a reprise ou qu'elle est en ruine ([`ouvrir_lieux`]) ; la soute d'un navire en haute mer
@@ -129,7 +132,7 @@ pub(super) fn ouvrir_lieux(
     depots: Query<(Entity, &Depot, Has<Ferme>)>,
     mut commands: Commands,
 ) {
-    if !tick.0.is_multiple_of(PERIODE_LIEUX) {
+    if !a_son_tour(tick.0, PERIODE_LIEUX, DECALAGE_LIEUX) {
         return;
     }
     for (e, d, ferme) in &depots {

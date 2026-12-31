@@ -125,7 +125,7 @@ use beta1_common::geo::{Pos, TileId, cap_radians};
 use beta1_common::protocol::{Consigne, Destination, Obus};
 
 use crate::aeronefs::{Debarque, DemandeEmbarquement, Embarque, ParLeToit, Perdue};
-use crate::app::{DT, Phase, Tick};
+use crate::app::{DT, Phase, Tick, a_son_tour};
 use crate::batiments::{self, Degats, FeuxBatiments};
 use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::commandement::parcours::Marche;
@@ -171,6 +171,8 @@ const PRES_DE_LA_PORTE: f32 = 3.0;
 const MARGE_PLACE: f32 = 0.5;
 /// Période où un bâtisseur sans chantier en cherche un (ticks) : 1 s.
 const PERIODE_CHANTIER: u64 = crate::app::secondes(1);
+/// Tour, dans la seconde, de la demande des tiles autour des unités ([`a_son_tour`]).
+const DECALAGE_DEMANDE: u64 = 15;
 /// Distance au centre d'un dépôt sous laquelle un véhicule y est arrivé (m), dans son rayon.
 const ARRIVEE_DEPOT: f32 = 30.0;
 /// Distance d'une unité à ravitailler sous laquelle un véhicule s'arrête (m).
@@ -1421,7 +1423,7 @@ fn activer_autour(
     unites: Query<(&Unite, &Mobile, Option<&crate::sante::Sante>)>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE_DEMANDE) {
+    if !a_son_tour(tick.0, PERIODE_DEMANDE, DECALAGE_DEMANDE) {
         return;
     }
     let mut voulues = std::collections::BTreeSet::new();
