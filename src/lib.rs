@@ -4,6 +4,7 @@
 //! messages, lit ceux des autres et n'écrit que les siens.
 //!
 //! - [`app`] : l'`App` sans rendu à 20 Hz et les phases d'un tick ;
+//! - [`horaire`] : à quel tick de la seconde passe chaque travail périodique qui pèse (A-02) ;
 //! - [`catalogue`] : mods, objets TOML, textes Fluent, validation, compilation (E-02, F-03) ;
 //! - [`tiles`] : publication de tiles, terrain, activation à tick fixé ;
 //! - [`lieux`] : ce qu'est chaque lieu de la carte, et la garnison qu'il lui faut (LOCATIONS) ;
@@ -24,6 +25,7 @@
 //! - [`determinisme`] : hash d'état ;
 //! - [`sauvegarde`] : instantanés sur disque, reprise, archives ;
 //! - [`identite`] : adresse d'un joueur derrière le proxy de confiance, votant (H-02, H-04) ;
+//! - [`priorite`] : les threads des joueurs en retrait de la simulation (H-05) ;
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client ;
 //! - [`telemetrie`] : journal et métriques en OpenTelemetry, éteinte par défaut (H-08) ;
 //! - [`releve`] : ce que contient le monde, compté pour la télémétrie, en lecture seule (H-08) ;
@@ -64,6 +66,7 @@ pub mod etat;
 pub mod explosions;
 pub mod frappes;
 pub mod fret;
+pub mod horaire;
 pub mod identite;
 pub mod incendies;
 pub mod largages;
@@ -79,6 +82,7 @@ pub mod paquets;
 pub mod passagers;
 pub mod passants;
 pub mod poches;
+pub mod priorite;
 pub mod production;
 pub mod profilage;
 pub mod quais;

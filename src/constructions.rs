@@ -89,10 +89,11 @@ use beta1_common::protocol::{
     MAX_MANQUES_TILE, ManqueChantier, RefusChantier, ZonePose,
 };
 
-use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::app::{Phase, ScenarioEnCours, Tick, a_son_tour};
 use crate::catalogue::Catalogue;
 use crate::etat::{Inscrire, Rang, relever_entites, reprendre_entites};
 use crate::explosions::Crateres;
+use crate::horaire;
 use crate::logistique::{Demande, Demandeur, RAYON_SOL, Service, StocksATerre};
 use crate::mairies::Ruines;
 use crate::rails::VoiesCoupees;
@@ -108,6 +109,12 @@ pub use ponts::Appuis;
 pub const PERIODE: u64 = crate::app::secondes(1);
 /// Période de la vue des constructions envoyée aux clients (ticks) : 0,5 s.
 pub const PERIODE_VUE: u64 = crate::app::fraction(1, 2);
+
+/// Le tick, chaque seconde, où l'emprise des chantiers est examinée et où leurs bâtisseurs demandent les matériaux : ceux
+/// qui les occupent s'annoncent au même.
+pub fn au_tour_des_chantiers(tick: u64) -> bool {
+    a_son_tour(tick, PERIODE, horaire::CHANTIERS)
+}
 /// Distance à l'emprise sous laquelle un bâtisseur travaille (m) : les cases fermées par un
 /// voisin bâti débordent de son emprise jusqu'à 2 m, la place peut s'en trouver repoussée.
 pub const PORTEE_TRAVAIL: f32 = 4.0;
@@ -866,7 +873,7 @@ fn demander_materiaux(
     chantiers: Query<&Construction>,
     mut demandes: MessageWriter<Demande>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !au_tour_des_chantiers(tick.0) {
         return;
     }
     let mut liste: Vec<&Construction> = chantiers.iter().filter(|c| !c.manque.is_empty() && c.presents > 0).collect();

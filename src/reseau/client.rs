@@ -5,7 +5,7 @@ use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 use bevy::log::debug;
-use tungstenite::Message;
+use tungstenite::{Bytes, Message};
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
@@ -15,6 +15,7 @@ use beta1_common::protocol::{
 use super::budgets::{Reste, budgets};
 use super::liaison::{self, Liaison};
 use super::meteo::SuiviMeteo;
+use super::reveil::Reveil;
 use super::{
     Instantane, PERIODE_DENSITES, Quota, Shared, Suivi, SuiviComptes, SuiviControle, SuiviItineraires,
     SuiviOrganigramme, SuiviRecherche, SuiviTransports, SuiviUnites, actions_vues, actives_vues, alertes_vues,
@@ -35,6 +36,8 @@ pub(super) struct Client {
     pub(super) vue: Option<(Pos, f32)>,
     /// Ce que son lien supporte.
     pub(super) liaison: Liaison,
+    /// Quand son thread se réveille.
+    pub(super) reveil: Reveil,
     /// Ordres et requêtes permis.
     quota: Quota,
     /// Quand on lui a dit, la dernière fois, qu'un de ses ordres est perdu.
@@ -102,6 +105,7 @@ impl Client {
             adresse,
             vue: None,
             liaison: Liaison::new(Instant::now()),
+            reveil: Reveil::default(),
             quota: Quota::new(),
             perte_dite: None,
             suivi: Suivi::default(),
@@ -145,6 +149,8 @@ impl Client {
     /// Un message du joueur ; `false` : il faut couper (Hello en double, octets invalides).
     pub(super) fn recevoir(&mut self, b: &[u8], shared: &Shared) -> bool {
         let (connexion, quota) = (self.connexion, &mut self.quota);
+        let reveil = &mut self.reveil;
+        let mut attendue = || reveil.demande(Instant::now());
         let requete = |requete| RequeteRecue { origine: connexion, ip: self.adresse.clone(), requete };
         let recu = match ClientMessage::decode(b) {
             Ok(ClientMessage::Vue { centre, rayon }) => {
@@ -153,10 +159,12 @@ impl Client {
                 Ok(())
             }
             Ok(ClientMessage::Ordre { unites, consigne }) => {
+                attendue();
                 let ordre = OrdreRecu { origine: connexion, cible: Cible::Unites(unites), consigne };
                 shared.recevoir_ordre(quota, ordre)
             }
             Ok(ClientMessage::OrdreFormation { formation, consigne }) => {
+                attendue();
                 let ordre = OrdreRecu { origine: connexion, cible: Cible::Formation(formation), consigne };
                 shared.recevoir_ordre(quota, ordre)
             }
@@ -172,8 +180,12 @@ impl Client {
                 self.transports.voir(oui);
                 Ok(())
             }
-            Ok(ClientMessage::Demander(d)) => shared.recevoir_requete(quota, requete(Requete::Demander(d))),
+            Ok(ClientMessage::Demander(d)) => {
+                attendue();
+                shared.recevoir_requete(quota, requete(Requete::Demander(d)))
+            }
             Ok(ClientMessage::Voter { vote, pour }) => {
+                attendue();
                 shared.recevoir_requete(quota, requete(Requete::Voter { vote, pour }))
             }
             Ok(ClientMessage::Hello { .. }) | Err(_) => return false,
@@ -194,42 +206,35 @@ impl Client {
         if let Some(niveau) = self.liaison.juger(t) {
             let attente_ms = self.liaison.attente(t).unwrap_or_default().as_millis() as u64;
             debug!(connexion = self.connexion, niveau = liaison::nom(niveau), attente_ms, "liaison d'un joueur");
-            emettre(ws, ServerMessage::Liaison { niveau }.encode())?;
+            emettre(ws, ServerMessage::Liaison { niveau }.encode().into())?;
         }
         match self.liaison.echo(t) {
-            Some(e) => ws.send(Message::Ping(e.to_vec().into())),
+            Some(e) => ws.write(Message::Ping(e.to_vec().into())),
             None => Ok(()),
         }
     }
 
     /// Ce que l'état `inst` apporte au joueur, vu de sa vue `(centre, rayon)` : ce qui ne souffre pas de retard,
     /// puis le proche et le lointain, chacun aussi souvent que son lien le supporte (H-05). Une part sautée n'est pas
-    /// perdue : la suivante apporte tout ce qui a changé entre-temps.
-    pub(super) fn etat(
-        &mut self,
-        ws: &mut tungstenite::WebSocket<TcpStream>,
-        inst: &Instantane,
-        vue: (Pos, f32),
-        shared: &Shared,
-    ) -> tungstenite::Result<()> {
+    /// perdue : la suivante apporte tout ce qui a changé entre-temps. Rend les messages encodés, dans leur ordre.
+    pub(super) fn etat(&mut self, inst: &Instantane, vue: (Pos, f32), shared: &Shared) -> Vec<Bytes> {
         let part = liaison::part(self.liaison.niveau(), inst.tick);
-        let encoder = |messages: Vec<ServerMessage>| messages.iter().map(ServerMessage::encode).collect::<Vec<_>>();
+        let encoder =
+            |messages: Vec<ServerMessage>| messages.iter().map(|m| Bytes::from(m.encode())).collect::<Vec<_>>();
         let urgents = encoder(self.urgent(inst));
         let mut autres = encoder(if part.proche { self.proche(inst, vue.0) } else { Vec::new() });
         if part.lointain {
             autres.extend(encoder(self.lointain(inst, vue.0, shared)));
             // Positions : le même message pour tous, encodé une fois.
-            autres.extend(inst.positions.as_ref().map(|p| p.as_ref().clone()));
+            autres.extend(inst.positions.clone());
         }
         // Les zombies en dernier : ils prennent ce qui reste du débit visé.
         let b = budgets();
-        self.reste.passer(b, inst.tick, urgents.iter().chain(&autres).map(Vec::len).sum());
-        let zombies = part.proche.then(|| self.suivi.maj(inst, vue.0, vue.1, self.reste.zombies(b)).encode());
-        self.reste.retirer(b, zombies.as_ref().map_or(0, Vec::len));
-        for octets in urgents.into_iter().chain(zombies).chain(autres) {
-            emettre(ws, octets)?;
-        }
-        Ok(())
+        self.reste.passer(b, inst.tick, urgents.iter().chain(&autres).map(Bytes::len).sum());
+        let zombies: Option<Bytes> =
+            part.proche.then(|| self.suivi.maj(inst, vue.0, vue.1, self.reste.zombies(b)).encode().into());
+        self.reste.retirer(b, zombies.as_ref().map_or(0, Bytes::len));
+        urgents.into_iter().chain(zombies).chain(autres).collect()
     }
 
     /// Ce qui part toujours, et d'abord : votes, alertes, dissuasion, explosions nucléaires.

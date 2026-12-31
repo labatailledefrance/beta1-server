@@ -8,8 +8,9 @@ use beta1_common::codec::Writer;
 
 use super::Sauver;
 
-/// Octets à partir desquels un morceau s'écrit à part, sur un autre thread.
-const MORCEAU: usize = 1 << 21;
+/// Octets à partir desquels un morceau s'écrit à part, sur un autre thread : une fraction de milliseconde de travail. Plus
+/// gros, un seul retenait le tick pendant que les autres cœurs attendaient.
+const MORCEAU: usize = 1 << 18;
 
 /// Une valeur copiée, à encoder plus tard.
 trait Encoder: Send + Sync {
@@ -151,6 +152,10 @@ impl<'a> Morceaux<'a> {
 
     /// La section : ses morceaux écrits sur les threads de la simulation.
     pub fn section(self) -> Section {
+        // Un seul : sur place.
+        if self.morceaux.len() < 2 {
+            return Section::ecrite(|w| self.morceaux.into_iter().flatten().for_each(|ecrire| ecrire(w)));
+        }
         let ecrits: Vec<(Vec<u8>, blake3::Hash)> = ComputeTaskPool::get_or_init(TaskPool::default).scope(|s| {
             for m in self.morceaux {
                 s.spawn(async move {

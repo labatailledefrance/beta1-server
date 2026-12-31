@@ -290,14 +290,20 @@ pub fn reprendre_ressource<R: Resource + Sauver>(world: &mut World, r: &mut Read
 
 /// Relève les entités d'identité `I`, par numéro.
 pub fn relever_entites<I: Identite>(entites: Query<&I>) -> Section {
-    let mut v: Vec<&I> = entites.iter().collect();
-    v.sort_unstable_by_key(|x| x.numero());
-    Section::ecrite(|w| {
-        w.varint(v.len() as u64);
-        for x in v {
-            x.ecrire(w);
-        }
-    })
+    par_numero(entites.iter().map(|x| (x.numero(), x)), |(_, x), w| x.ecrire(w))
+}
+
+/// Taille moyenne d'un élément écrit (octets), pour les répartir entre les threads.
+const OCTETS_PAR_ELEMENT: usize = 128;
+
+/// Écrit des éléments numérotés, par numéro croissant, à plusieurs threads s'ils sont nombreux : les dépôts sont des
+/// dizaines de milliers.
+fn par_numero<T: Copy + Send>(elements: impl Iterator<Item = (u32, T)>, ecrire: fn(&(u32, T), &mut Writer)) -> Section {
+    let mut v: Vec<(u32, T)> = elements.collect();
+    v.sort_unstable_by_key(|x| x.0);
+    let mut m = Morceaux::default();
+    m.liste(v.into_iter(), |_| OCTETS_PAR_ELEMENT, ecrire);
+    m.section()
 }
 
 /// Remplace les entités d'identité `I` par celles de la section, et les rend, par numéro.
@@ -314,14 +320,9 @@ pub fn reprendre_entites<I: Identite>(world: &mut World, r: &mut Reader) -> Resu
 }
 
 fn relever_composant<I: Identite, C: Component + Sauver>(entites: Query<(&I, &C)>) -> Section {
-    let mut v: Vec<(u32, &C)> = entites.iter().map(|(i, c)| (i.numero(), c)).collect();
-    v.sort_unstable_by_key(|x| x.0);
-    Section::ecrite(|w| {
-        w.varint(v.len() as u64);
-        for (n, c) in v {
-            n.ecrire(w);
-            c.ecrire(w);
-        }
+    par_numero(entites.iter().map(|(i, c)| (i.numero(), c)), |(n, c), w| {
+        n.ecrire(w);
+        c.ecrire(w);
     })
 }
 

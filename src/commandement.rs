@@ -61,9 +61,10 @@ use beta1_common::formation::{NORD, deploiement, dispositif};
 use beta1_common::geo::{Pos, cap_octet};
 use beta1_common::protocol::{Consigne, Disposition, FormationVue, Liaison, Plages};
 
-use crate::app::{Phase, Tick};
+use crate::app::{Phase, Tick, a_son_tour};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
+use crate::horaire;
 use crate::unites::{ABord, Deceder, FinInstruction, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
 
 pub mod constitues;
@@ -947,7 +948,7 @@ type ChangementsVue<'w, 's> = (
 
 /// Le tick de la seconde, le seul où un dispositif se resserre et où la vue de l'organigramme est refaite.
 fn seconde(tick: Res<Tick>) -> bool {
-    tick.0.is_multiple_of(PERIODE_VUE)
+    a_son_tour(tick.0, PERIODE_VUE, horaire::ORGANIGRAMME)
 }
 
 /// Met à jour la vue de l'organigramme, une fois par seconde, si quelque chose l'a changée

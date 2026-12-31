@@ -15,6 +15,7 @@ use beta1_server::dissuasion::{Connectes, Requete, RequeteRecue};
 use beta1_server::enregistrement::format::{Bloc, Entree, Lecteur, debut};
 use beta1_server::enregistrement::rejeu::{self, Bilan, Ecart, Partie};
 use beta1_server::enregistrement::{self, DEPART, EnregistrementPlugin, FICHIER};
+use beta1_server::horaire;
 use beta1_server::meteo::{self, HEURE_FIXE, Horloge, Meteo};
 use beta1_server::sauvegarde::{self, SauvegardePlugin};
 use beta1_server::tiles::Publication;
@@ -126,7 +127,8 @@ fn une_partie_reprise_se_rejoue_de_son_instantane() {
     let mut a = app::app(monde(&p), 2, false);
     a.add_plugins(SauvegardePlugin { dossier: Some(d.clone()), periode: 100, gardes: 1 });
     app::verifier(&mut a).unwrap();
-    app::avancer_de(&mut a, 100);
+    let depart = 100 + horaire::INSTANTANE;
+    app::avancer_de(&mut a, depart);
     let debut = std::time::Instant::now();
     while sauvegarde::instantanes(&d).is_empty() {
         assert!(debut.elapsed().as_secs() < 20, "instantané pas écrit");
@@ -139,7 +141,7 @@ fn une_partie_reprise_se_rejoue_de_son_instantane() {
     m.reprise = sauvegarde::le_plus_recent(&d, &attendu).0.map(Arc::new);
     let mut b = app::app(m, 2, false);
     commun::hacher_a_chaque_tick(&mut b);
-    b.add_plugins(EnregistrementPlugin).insert_resource(Horloge::reprise(100));
+    b.add_plugins(EnregistrementPlugin).insert_resource(Horloge::reprise(depart));
     app::verifier(&mut b).unwrap();
     let partie = enregistrement::commencer(b.world_mut(), &d).unwrap();
     let (tous, pos) = unites(&mut b);
@@ -148,7 +150,7 @@ fn une_partie_reprise_se_rejoue_de_son_instantane() {
     let hash = commun::hash(&b);
     drop(b);
 
-    std::fs::remove_file(d.join(sauvegarde::nom(100))).unwrap();
+    std::fs::remove_file(d.join(sauvegarde::nom(depart))).unwrap();
     assert!(partie.join(DEPART).is_file());
     let (bilan, h) = rejouer(&p, &partie, 4);
     assert_eq!((bilan.ecart, bilan.reperes, bilan.ordres, h), (None, 100, 1, hash));

@@ -228,16 +228,13 @@ impl Rue {
 /// Suit les tiles proches d'une vue : tire leurs départs, cherche leurs chemins, et montre qui est dehors.
 fn suivre(ville: Ville, shared: Option<Res<SharedRes>>, mut rues: ResMut<Rues>, mut passants: ResMut<Passants>) {
     let Some(vues) = shared.map(|s| s.vues()) else { return };
-    if vues.is_empty() && rues.tiles.is_empty() {
+    if vues.centres().is_empty() && rues.tiles.is_empty() {
         return;
     }
     let (Some(colons), Some(sante)) = (ville.catalogue.colons(), ville.catalogue.sante()) else { return };
     let (Some(rythme), Some(reseau)) = (Rythme::new(ville.graine(), colons), &ville.routes.0) else { return };
     let (t, maintenant) = (ville.tick.0, ville.horloge.heure(ville.tick.0));
-    let proche = |tile: TileId, marge: f32| {
-        let centre = Pos { tile, local: [0.0; 2] };
-        vues.iter().any(|v| v.distance(centre) <= RAYON_PASSANTS + COIN + marge)
-    };
+    let proche = |tile: TileId, marge: f32| vues.autour(tile, RAYON_PASSANTS + COIN + marge);
     let Rues { tiles, chemins, ouvriers, habitants } = &mut *rues;
     tiles.retain(|tile, _| proche(*tile, HYSTERESIS) && ville.presence.sure(*tile));
     for (tile, h) in ville.colonies.tiles() {
@@ -246,7 +243,7 @@ fn suivre(ville: Ville, shared: Option<Res<SharedRes>>, mut rues: ResMut<Rues>, 
             tiles.insert(tile, Rue::neuve(tile, maintenant));
         }
     }
-    for tile in outremer::regardees(&vues) {
+    for tile in outremer::regardees(vues.centres()) {
         if !tiles.contains_key(&tile) && ville.presence.sure(tile) {
             tiles.insert(tile, Rue::neuve(tile, maintenant));
         }

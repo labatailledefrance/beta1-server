@@ -4,14 +4,17 @@
 //! connaît le relevé. C'est l'agent de supervision posé à côté du service : il lit les compteurs, personne ne l'appelle.
 //! Télémétrie éteinte, il ne tourne pas. Les valeurs partent aux métriques de [`crate::telemetrie::domaines`].
 
+use std::collections::BTreeMap;
+
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use beta1_common::catalogue::IdRessource;
 use beta1_common::protocol::{C_BLOQUE, EtatProduction};
 
 use crate::aeronefs::Aeronef;
 use crate::alertes::Alertes;
-use crate::app::{Phase, Tick, secondes};
+use crate::app::{Phase, Tick, a_son_tour, secondes};
 use crate::batiments::FeuxBatiments;
 use crate::catalogue::Catalogue;
 use crate::colons::Recensement;
@@ -19,6 +22,7 @@ use crate::constructions::Construction;
 use crate::controle::{Calcul, Controle};
 use crate::corps::Corps;
 use crate::energie::Energie;
+use crate::horaire;
 use crate::incendies::Incendies;
 use crate::logistique::Depot;
 use crate::meteo::Meteo;
@@ -50,7 +54,22 @@ impl Plugin for RelevePlugin {
 
 /// Le relevé sert, et son tick est venu.
 fn c_est_l_heure(tick: Res<Tick>) -> bool {
-    allumee() && tick.0.is_multiple_of(PERIODE)
+    allumee() && a_son_tour(tick.0, PERIODE, horaire::RELEVE)
+}
+
+/// Compte des éléments par série (le rang de son nom dans `noms`) : une recherche par série dans le relevé, pas une par
+/// élément.
+fn compter<const N: usize>(
+    r: &mut Releve,
+    mesure: Mesure,
+    noms: [&'static str; N],
+    series: impl Iterator<Item = usize>,
+) {
+    let mut comptes = [0u32; N];
+    series.for_each(|k| comptes[k] += 1);
+    for (nom, n) in noms.into_iter().zip(comptes).filter(|x| x.1 > 0) {
+        r.ajouter(mesure, nom, f64::from(n));
+    }
 }
 
 /// Les zombies, leurs corps, et ce qu'ils tiennent.
@@ -68,34 +87,30 @@ impl Zombifie<'_, '_> {
     fn mesurer(&self, r: &mut Releve) {
         r.ajouter(Mesure::Zombies, "inerte", self.inertes.total() as f64);
         let rythmes = Rythme::tous(self.catalogue.zombies());
-        for z in &self.tiles {
-            for zombie in &z.liste {
-                let etat = match zombie.etat {
-                    Etat::Errance if rythmes[usize::from(zombie.genre.0)].dort(zombie, z.eveil) => "veille",
-                    Etat::Errance => "errance",
-                    Etat::Chasse => "chasse",
-                    Etat::Attire => "attire",
-                };
-                r.ajouter(Mesure::Zombies, etat, 1.0);
-            }
-            r.ajouter(Mesure::Zombies, "a_placer", f64::from(z.total()) - z.liste.len() as f64);
-        }
+        let places = self.tiles.iter().flat_map(|z| z.liste.iter().map(move |zombie| (z, zombie)));
+        let etats = places.map(|(z, zombie)| match zombie.etat {
+            Etat::Errance if rythmes[usize::from(zombie.genre.0)].dort(zombie, z.eveil) => 0,
+            Etat::Errance => 1,
+            Etat::Chasse => 2,
+            Etat::Attire => 3,
+        });
+        compter(r, Mesure::Zombies, ["veille", "errance", "chasse", "attire"], etats);
+        let a_placer: f64 = self.tiles.iter().map(|z| f64::from(z.total()) - z.liste.len() as f64).sum();
+        r.ajouter(Mesure::Zombies, "a_placer", a_placer);
         let dedans: usize = self.dedans.0.values().map(Vec::len).sum();
         r.ajouter(Mesure::Zombies, "batiment", dedans as f64);
         r.noter(Mesure::Corps, self.corps.total() as f64);
         let Some(etat) = &self.controle.etat else { return };
         r.noter(Mesure::Elimines, etat.bilan.elimines as f64);
         r.noter(Mesure::Incineres, etat.bilan.incineres as f64);
-        for (c, _) in &etat.communes {
-            // Les couleurs de la vue contrôle (C-02).
-            let etat = match (c.zombies, c.corps, c.mairie) {
-                (0, 0, true) => "reprise",
-                (0, 0, false) => "vide",
-                (0, ..) => "cadavres",
-                _ => "zombies",
-            };
-            r.ajouter(Mesure::Communes, etat, 1.0);
-        }
+        // Les couleurs de la vue contrôle (C-02).
+        let couleurs = etat.communes.iter().map(|(c, _)| match (c.zombies, c.corps, c.mairie) {
+            (0, 0, true) => 0,
+            (0, 0, false) => 1,
+            (0, ..) => 2,
+            _ => 3,
+        });
+        compter(r, Mesure::Communes, ["reprise", "vide", "cadavres", "zombies"], couleurs);
     }
 }
 
@@ -111,14 +126,13 @@ pub struct Effectifs<'w, 's> {
 
 impl Effectifs<'_, '_> {
     fn mesurer(&self, catalogue: &Catalogue, r: &mut Releve) {
-        for t in self.unites.iter().filter_map(|u| catalogue.unite(u.genre)) {
-            let genre = match (&t.vehicule, t.civil) {
-                (Some(_), _) => "vehicule",
-                (None, true) => "civil",
-                (None, false) => "fantassin",
-            };
-            r.ajouter(Mesure::Unites, genre, 1.0);
-        }
+        let types = self.unites.iter().filter_map(|u| catalogue.unite(u.genre));
+        let genres = types.map(|t| match (&t.vehicule, t.civil) {
+            (Some(_), _) => 0,
+            (None, true) => 1,
+            (None, false) => 2,
+        });
+        compter(r, Mesure::Unites, ["vehicule", "civil", "fantassin"], genres);
         r.ajouter(Mesure::Unites, "aeronef", self.aeronefs.iter().count() as f64);
         r.ajouter(Mesure::Unites, "navire", self.navires.iter().count() as f64);
         r.ajouter(Mesure::Unites, "train", self.trains.iter().count() as f64);
@@ -141,22 +155,26 @@ pub struct Economie<'w, 's> {
 
 impl Economie<'_, '_> {
     fn mesurer(&self, catalogue: &Catalogue, r: &mut Releve) {
+        let mut depots = 0u32;
+        // Des dizaines de milliers de lots, pour une centaine de ressources.
+        let mut stocks: BTreeMap<IdRessource, f64> = BTreeMap::new();
         for d in &self.depots {
-            r.noter(Mesure::Depots, 1.0);
+            depots += 1;
             let en_conteneurs = d.stock.conteneurs.iter().flat_map(|c| &c.contenu);
             for (id, quantite) in d.stock.lots.iter().chain(en_conteneurs) {
-                let Some(t) = catalogue.ressource(*id) else { continue };
-                r.ajouter(Mesure::Stocks, t.id.clone(), f64::from(*quantite));
+                *stocks.entry(*id).or_default() += f64::from(*quantite);
             }
         }
-        for c in &self.constructions {
-            let etat = match (c.batie(), c.drapeaux & C_BLOQUE != 0) {
-                (true, _) => "batie",
-                (false, true) => "bloquee",
-                (false, false) => "chantier",
-            };
-            r.ajouter(Mesure::Constructions, etat, 1.0);
+        r.noter(Mesure::Depots, f64::from(depots));
+        for (t, q) in stocks.into_iter().filter_map(|(id, q)| Some((catalogue.ressource(id)?, q))) {
+            r.ajouter(Mesure::Stocks, t.id.clone(), q);
         }
+        let etats = self.constructions.iter().map(|c| match (c.batie(), c.drapeaux & C_BLOQUE != 0) {
+            (true, _) => 0,
+            (false, true) => 1,
+            (false, false) => 2,
+        });
+        compter(r, Mesure::Constructions, ["batie", "bloquee", "chantier"], etats);
         for en_marche in self.energie.en_marche() {
             r.ajouter(Mesure::Centrales, if en_marche { "marche" } else { "arret" }, 1.0);
         }

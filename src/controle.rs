@@ -33,12 +33,14 @@ use beta1_common::protocol::{Bilan, CASE_CORPS, CASES_CORPS, EtatCommune, Hygien
 use beta1_common::tile::codes::outre_mer;
 use beta1_common::tile::sections;
 
-use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::app::{Phase, ScenarioEnCours, Tick, a_son_tour};
 use crate::catalogue::Catalogue;
 use crate::colons::Colonies;
 use crate::constructions::Construction;
 use crate::corps::Corps;
+use crate::horaire;
 use crate::logistique::{Depots, Incineres};
+use crate::paquets::en_parallele;
 use crate::refugies::Partis;
 use crate::tiles::{Donnees, TileActive, TilesActives};
 use crate::zombies::Zombies;
@@ -50,6 +52,8 @@ use crate::zombies::stocks::Stocks;
 
 /// Période du calcul (ticks) : 5 s.
 pub const PERIODE: u64 = crate::app::secondes(5);
+/// Zombies en deçà desquels un seul thread les compte.
+const SEUIL: usize = 2_000;
 /// Écart au plus entre un dépôt de mairie et la mairie d'une commune (m).
 const PORTEE_MAIRIE: f32 = 60.0;
 
@@ -292,14 +296,13 @@ impl Plugin for ControlePlugin {
 impl Controle {
     /// Garde la commune de chaque case des tiles actives : leurs corps y restent quand elles s'éteignent.
     fn garder_les_cases(&mut self, c: &CommunesJeu, actives: &TilesActives, tiles: &Query<(&TileActive, &Zombies)>) {
-        for (id, &e) in &actives.0 {
-            if !self.cases.contains_key(id)
-                && let Ok((t, _)) = tiles.get(e)
-                && let Some(communes) = t.terrain.communes.as_ref()
-            {
-                self.cases.insert(*id, Arc::new(cases_10m(c, communes)));
-            }
-        }
+        let nouvelles = actives.0.iter().filter(|(id, _)| !self.cases.contains_key(*id));
+        // À la reprise d'une partie, elles sont des centaines à lire à la fois.
+        let mut lues: Vec<(TileId, &sections::Communes, Vec<u32>)> = nouvelles
+            .filter_map(|(id, &e)| Some((*id, tiles.get(e).ok()?.0.terrain.communes.as_deref()?, Vec::new())))
+            .collect();
+        en_parallele(&mut lues, 1, |_| 1, |(_, communes, cases)| *cases = cases_10m(c, communes));
+        self.cases.extend(lues.into_iter().map(|(id, _, cases)| (id, Arc::new(cases))));
     }
 
     /// Cadavres de chaque commune : ceux de la carte des corps, par case de 10 m, et les `tas` (position, corps). Une tile
@@ -339,20 +342,30 @@ fn compter_dehors(
     tiles: &Query<(&TileActive, &Zombies)>,
     zombies: &mut [u64],
 ) -> u64 {
-    let mut tous = 0;
-    for (t, z) in actives.0.values().filter_map(|&e| tiles.get(e).ok()) {
-        tous += u64::from(z.total());
-        let Some(communes) = t.terrain.communes.as_ref() else { continue };
-        for zombie in &z.liste {
-            if let Some(k) = communes.code_en(zombie.local).and_then(|code| c.indice(code)) {
-                zombies[k] += 1;
+    // Tile par tile, en parallèle : ses zombies de chaque commune, puis leur somme.
+    type Compte<'a> = (&'a TileActive, &'a Zombies, BTreeMap<u32, u64>);
+    let mut comptes: Vec<Compte<'_>> =
+        actives.0.values().filter_map(|&e| tiles.get(e).ok()).map(|(t, z)| (t, z, BTreeMap::new())).collect();
+    en_parallele(
+        &mut comptes,
+        SEUIL,
+        |(_, z, _)| z.liste.len(),
+        |(t, z, par_code)| {
+            let Some(communes) = t.terrain.communes.as_ref() else { return };
+            for code in z.liste.iter().filter_map(|zombie| communes.code_en(zombie.local)) {
+                *par_code.entry(code).or_default() += 1;
             }
-        }
-        if let Some(k) = communes.fragments.first().and_then(|f| c.indice(f.code)) {
-            zombies[k] += u64::from(z.total()) - z.liste.len() as u64;
+            if let Some(f) = communes.fragments.first() {
+                *par_code.entry(f.code).or_default() += u64::from(z.total()) - z.liste.len() as u64;
+            }
+        },
+    );
+    for (code, n) in comptes.iter().flat_map(|x| &x.2) {
+        if let Some(k) = c.indice(*code) {
+            zombies[k] += n;
         }
     }
-    tous
+    comptes.iter().map(|(_, z, _)| u64::from(z.total())).sum()
 }
 
 /// Ajoute les zombies enfermés dans les bâtiments, dans la commune de la porte ; rend leur nombre.
@@ -404,7 +417,7 @@ fn calculer(
     (depots, constructions, incineres): (Depots, Query<&Construction>, Res<Incineres>),
     mut controle: ResMut<Controle>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::CONTROLE) {
         return;
     }
     let Some(c) = controle.communes.clone() else { return };

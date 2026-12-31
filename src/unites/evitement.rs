@@ -119,7 +119,7 @@ pub(super) fn norme(v: [f32; 2]) -> f32 {
     (v[0] * v[0] + v[1] * v[1]).sqrt()
 }
 
-fn cellule(p: Pos, cote: f64) -> [i64; 2] {
+pub(super) fn cellule(p: Pos, cote: f64) -> [i64; 2] {
     let a = absolue(p);
     [(a[0] / cote).floor() as i64, (a[1] / cote).floor() as i64]
 }

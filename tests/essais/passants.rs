@@ -178,7 +178,7 @@ fn le_monde_ne_depend_pas_de_qui_regarde() {
     commun::hacher_a_chaque_tick(&mut seul);
     let ticks = tick(&vu) - tick(&seul);
     app::avancer_de(&mut seul, ticks);
-    assert!(dehors(&seul, T).is_none() && personne.vues().is_empty());
+    assert!(dehors(&seul, T).is_none() && personne.vues().centres().is_empty());
     let hash = |a: &App| (tick(a), commun::hash(a));
     assert_eq!(hash(&vu), hash(&seul));
 }

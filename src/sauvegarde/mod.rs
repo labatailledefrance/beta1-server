@@ -1,6 +1,6 @@
 //! Instantanés du monde (A-13, H-01) : toutes les [`PERIODE`] ticks (5 min, par défaut),
-//! la simulation relève son état ([`Etat`]) et un thread l'écrit sur disque,
-//! comme la sauvegarde d'une base de données en production.
+//! à un tick de la seconde où rien d'autre ne pèse ([`horaire::INSTANTANE`]), la simulation relève son état ([`Etat`])
+//! et un thread l'écrit sur disque, comme la sauvegarde d'une base de données en production.
 //!
 //! **En-tête** ([`Entete`]) : hash du catalogue, publication de tiles, scénario, saison, version
 //! du serveur, tick, hash d'état. Un instantané ne se reprend que dans le même
@@ -39,10 +39,11 @@ use crossbeam_channel::{Sender, TrySendError, bounded};
 
 use beta1_common::codec::{Invalid, Reader, Writer};
 
-use crate::app::{Monde, ScenarioEnCours, Tick};
+use crate::app::{Monde, ScenarioEnCours, Tick, a_son_tour};
 use crate::catalogue::{Catalogue, Scenario};
 use crate::determinisme::{Hachage, StateHash, hacher};
 use crate::etat::Etat;
+use crate::horaire;
 use crate::meteo::Horloge;
 use crate::tiles::{Donnees, Publication};
 
@@ -380,6 +381,7 @@ impl Plugin for SauvegardePlugin {
         let (envoi, file) = bounded::<Demande>(1);
         let gardes = self.gardes;
         let lance = std::thread::Builder::new().name("sauvegarde".into()).spawn(move || {
+            crate::priorite::en_retrait();
             for d in file.iter() {
                 match d {
                     Demande::Ecrire(x) => compter_instantane(ecrire_et_mesurer(&dossier, &x.0, &x.1, gardes)),
@@ -406,7 +408,7 @@ impl Plugin for SauvegardePlugin {
 }
 
 fn au_tick_d_instantane(tick: Res<Tick>, periode: Res<Periode>) -> bool {
-    tick.0 > 0 && tick.0.is_multiple_of(periode.0)
+    tick.0 >= periode.0 && a_son_tour(tick.0, periode.0, horaire::INSTANTANE)
 }
 
 /// Écrit un instantané ; son issue, pour la télémétrie.

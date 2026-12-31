@@ -22,8 +22,8 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{ATTENTE_BLOQUE, C_BATISSEURS, C_BLOQUE, C_DEMONTAGE, C_MATERIAUX, C_OCCUPEE, INTACTE};
 
 use super::{
-    Batisseur, Construction, Degager, EMPILE, Ouvrage, PERIODE, PORTEE_TRAVAIL, Reparation, fermetures, parts, rendre,
-    rouvrir,
+    Batisseur, Construction, Degager, EMPILE, Ouvrage, PORTEE_TRAVAIL, Reparation, au_tour_des_chantiers, fermetures,
+    parts, rendre, rouvrir,
 };
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
@@ -284,7 +284,7 @@ pub(super) fn travailler(
     for b in lus.read() {
         batisseurs.entry(b.chantier).or_default().push(*b);
     }
-    let examen = tick.0.is_multiple_of(PERIODE);
+    let examen = au_tour_des_chantiers(tick.0);
     let unites = occupes.read().map(|d| d.chantier).collect();
     let occupants = Occupants { examen, unites, actives: &actives, zombies: &zombies, corps: &corps, ruines: &ruines };
     let graine = catalogue.hash_court();

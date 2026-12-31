@@ -13,6 +13,7 @@
 //! millisecondes.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use bevy::prelude::*;
 
@@ -24,8 +25,9 @@ use beta1_common::rng::hash3;
 #[derive(Resource, Debug, Default, Clone, PartialEq)]
 pub struct Stocks {
     n: Vec<u32>,
-    /// Compteurs au départ : ce que le client calcule lui-même (protocole, `Depart`).
-    depart: Vec<u32>,
+    /// Compteurs au départ : ce que le client calcule lui-même (protocole, `Depart`). Ils ne changent plus : la copie
+    /// d'un instantané les partage.
+    depart: Arc<Vec<u32>>,
     /// Rangs dont le compteur n'est plus celui du départ.
     ecarts: BTreeSet<u32>,
     total: u64,
@@ -44,7 +46,7 @@ impl Stocks {
         let n: Vec<u32> = index.tiles().iter().map(|t| depart.zombies(t.tile, t.inhabitants)).collect();
         let total = n.iter().map(|&v| u64::from(v)).sum();
         let empreinte = n.iter().enumerate().fold(0u64, |h, (k, &v)| h.wrapping_add(trace(k, v)));
-        Stocks { depart: n.clone(), n, ecarts: BTreeSet::new(), total, empreinte }
+        Stocks { depart: Arc::new(n.clone()), n, ecarts: BTreeSet::new(), total, empreinte }
     }
 
     /// Compteur de départ de la tile de rang `k`.

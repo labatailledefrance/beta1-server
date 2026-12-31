@@ -26,10 +26,11 @@ use beta1_common::rng::{hash3, uniform};
 use super::refuge::{self, Autour, Groupes, Menacee, Tenue};
 use super::trajet::Trajet;
 use super::{Dedans, Feu, Intention, Mobile, Ordre, Unite, croisement, lances, maree, traitement};
-use crate::app::{Phase, ScenarioEnCours, Tick, secondes};
+use crate::app::{Phase, ScenarioEnCours, Tick, a_son_tour, secondes};
 use crate::batiments::{self, BatimentPerdu, Degats, FeuDesBatiments, FeuxBatiments};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
+use crate::horaire;
 use crate::incendies::fumee::Voiles;
 use crate::incendies::{AUCUN, Incendies, Propagation, table_combustibles};
 use crate::sante::{Blesse, Blessure, Deces, Sante};
@@ -192,7 +193,7 @@ pub(super) fn fuir(
     mut flammes: ResMut<Flammes>,
     mut commands: Commands,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::FUITE) {
         return;
     }
     let distance = catalogue.sante().map_or(0.0, |r| r.distance_feu);

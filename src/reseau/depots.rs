@@ -1,44 +1,82 @@
 //! Dépôts envoyés aux clients : les ouverts, relevés une fois par seconde, et les fermés, des dizaines de milliers qui ne
-//! changent presque jamais, relevés seulement quand l'un d'eux a changé. Rangés par tile : la vue d'un client ne regarde
-//! que ceux de sa portée.
+//! changent presque jamais : un bloc de tiles n'est relevé de nouveau que si l'un des siens a changé. La vue d'un client ne
+//! regarde que les blocs de sa portée.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::geo::Pos;
+use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::protocol::{DepotVue, FosseVue, MAX_DEPOTS_VUS, MAX_STOCKS_DEPOT, RAYON_UNITES, ServerMessage};
 
 use super::{Instantane, PERIODE_DEPOTS};
-use crate::app::Tick;
-use crate::logistique::{Depot, Ferme, ParTile, conteneurs_vus, emballes_vus, lots_vus};
+use crate::app::{Tick, a_son_tour};
+use crate::horaire;
+use crate::logistique::{Depot, Ferme, conteneurs_vus, emballes_vus, lots_vus};
 use crate::mairies::Ruines;
 
-/// Des dépôts, rangés par tile.
-#[derive(Debug, Default)]
+/// Côté d'un bloc (tiles) : quelques dizaines de dépôts fermés dans chacun, sur la métropole entière.
+const BLOC: i32 = 32;
+
+/// Un bloc de tiles.
+type Bloc = (i32, i32);
+
+/// Le bloc d'une tile.
+fn bloc(t: TileId) -> Bloc {
+    (t.ix.div_euclid(BLOC), t.iy.div_euclid(BLOC))
+}
+
+/// Des dépôts, rangés par bloc : quand l'un d'eux change, seul le sien est refait.
+#[derive(Debug, Default, Clone)]
 struct Ranges {
-    /// Numéros croissants.
-    liste: Vec<DepotVue>,
-    /// Leurs rangs dans la liste.
-    par_tile: ParTile,
-    /// Le plus grand de leurs rayons (m).
+    /// Dans chacun, numéros croissants.
+    blocs: BTreeMap<Bloc, Arc<Vec<DepotVue>>>,
+    /// Combien ils sont en tout.
+    total: usize,
+    /// Un rayon qu'aucun ne dépasse (m).
     rayon: f32,
 }
 
 impl Ranges {
-    fn new(mut liste: Vec<DepotVue>) -> Ranges {
-        liste.sort_unstable_by_key(|d| d.numero);
-        Ranges {
-            par_tile: ParTile::new(liste.iter().map(|d| d.pos)),
-            rayon: liste.iter().map(|d| d.rayon).fold(0.0, f32::max),
-            liste,
-        }
+    fn new(liste: impl IntoIterator<Item = DepotVue>) -> Ranges {
+        let mut rangs = Ranges::default();
+        rangs.refaire(liste);
+        rangs
     }
 
-    /// Ceux dont l'emprise est à moins de `portee` de `centre`, par numéro.
+    /// Ajoute la `liste` ; aucun de ses blocs n'est déjà là.
+    fn refaire(&mut self, liste: impl IntoIterator<Item = DepotVue>) {
+        let mut blocs: BTreeMap<Bloc, Vec<DepotVue>> = BTreeMap::new();
+        for d in liste {
+            self.rayon = self.rayon.max(d.rayon);
+            self.total += 1;
+            blocs.entry(bloc(d.pos.tile)).or_default().push(d);
+        }
+        self.blocs.extend(blocs.into_iter().map(|(b, mut v)| {
+            v.sort_unstable_by_key(|d| d.numero);
+            (b, Arc::new(v))
+        }));
+    }
+
+    /// Oublie un bloc.
+    fn retirer(&mut self, b: Bloc) {
+        self.total -= self.blocs.remove(&b).map_or(0, |v| v.len());
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &DepotVue> {
+        self.blocs.values().flat_map(|v| v.iter())
+    }
+
+    /// Ceux dont l'emprise est à moins de `portee` de `centre`.
     fn autour(&self, centre: Pos, portee: f32) -> impl Iterator<Item = &DepotVue> {
-        let rangs = self.par_tile.autour(centre, portee + self.rayon).into_iter();
-        rangs.map(|k| &self.liste[k]).filter(move |d| centre.distance(d.pos) <= portee + d.rayon)
+        let n = ((portee + self.rayon) / TILE_SIZE).ceil() as i32 + 1;
+        let coin = |n: i32| bloc(TileId { ix: centre.tile.ix + n, iy: centre.tile.iy + n });
+        let ((x0, y0), (x1, y1)) = (coin(-n), coin(n));
+        (x0..=x1)
+            .flat_map(move |x| self.blocs.range((x, y0)..=(x, y1)))
+            .flat_map(|(_, v)| v.iter())
+            .filter(move |d| centre.distance(d.pos) <= portee + d.rayon)
     }
 }
 
@@ -52,13 +90,13 @@ pub struct DepotsVus {
 impl DepotsVus {
     /// Ceux d'une liste.
     pub fn new(liste: Vec<DepotVue>) -> DepotsVus {
-        let (fermes, ouverts) = liste.into_iter().partition(|d: &DepotVue| d.ferme);
+        let (fermes, ouverts): (Vec<_>, Vec<_>) = liste.into_iter().partition(|d: &DepotVue| d.ferme);
         DepotsVus { ouverts: Arc::new(Ranges::new(ouverts)), fermes: Arc::new(Ranges::new(fermes)) }
     }
 
     /// Chacun d'eux.
     pub fn iter(&self) -> impl Iterator<Item = &DepotVue> {
-        self.ouverts.liste.iter().chain(&self.fermes.liste)
+        self.ouverts.iter().chain(self.fermes.iter())
     }
 }
 
@@ -84,10 +122,32 @@ pub struct VueDepots {
     pub(super) depots: Option<DepotsVus>,
     /// Les fermés, tels qu'au dernier relevé.
     fermes: Option<Arc<Ranges>>,
+    /// Les blocs où l'un d'eux a changé depuis.
+    changes: BTreeSet<Bloc>,
 }
 
 /// Les fermés qui viennent de fermer, ou dont les stocks ont changé.
-type FermesChanges<'w, 's> = Query<'w, 's, (), (With<Ferme>, Or<(Added<Ferme>, Changed<Depot>)>)>;
+type FermesChanges<'w, 's> = Query<'w, 's, &'static Depot, (With<Ferme>, Or<(Added<Ferme>, Changed<Depot>)>)>;
+
+/// Refait les blocs de `fermes` où un dépôt a changé (`changes`), a fermé ou a rouvert. `tous` : les fermés d'aujourd'hui.
+fn rafraichir<'a, I: Iterator<Item = &'a Depot>>(
+    fermes: &Ranges,
+    mut changes: BTreeSet<Bloc>,
+    tous: impl Fn() -> I,
+    voir: impl Fn(&Depot) -> DepotVue,
+) -> Ranges {
+    // Un dépôt rouvert n'est plus parmi eux : son bloc en compte un de moins.
+    let mut comptes: BTreeMap<Bloc, usize> = BTreeMap::new();
+    for d in tous() {
+        *comptes.entry(bloc(d.pos.tile)).or_default() += 1;
+    }
+    changes.extend(comptes.iter().filter(|(b, n)| fermes.blocs.get(*b).map_or(0, |v| v.len()) != **n).map(|(b, _)| *b));
+    changes.extend(fermes.blocs.keys().filter(|b| !comptes.contains_key(*b)));
+    let mut suite = fermes.clone();
+    changes.iter().for_each(|&b| suite.retirer(b));
+    suite.refaire(tous().filter(|d| changes.contains(&bloc(d.pos.tile))).map(voir));
+    suite
+}
 
 /// Relève les dépôts ([`VueDepots`]).
 pub(super) fn voir_depots(
@@ -114,30 +174,30 @@ pub(super) fn voir_depots(
         emballes: emballes_vus(&d.stock.emballes, MAX_STOCKS_DEPOT),
         conteneurs: conteneurs_vus(&d.stock.conteneurs),
     };
-    if ruines.is_changed() || !changes.is_empty() {
+    if ruines.is_changed() {
         vue.fermes = None;
     }
-    if !tick.0.is_multiple_of(PERIODE_DEPOTS) {
+    vue.changes.extend(changes.iter().map(|d| bloc(d.pos.tile)));
+    if !a_son_tour(tick.0, PERIODE_DEPOTS, horaire::DEPOTS) {
         return;
     }
     // Une soute en haute mer avec son navire n'est nulle part.
     let a_voir = || fermes.iter().filter(|d| d.navire.is_none());
-    // L'un d'eux a rouvert ?
-    let combien = a_voir().count();
-    let fermes = match vue.fermes.take().filter(|x| x.liste.len() == combien) {
-        Some(x) => x,
-        None => Arc::new(Ranges::new(a_voir().map(|d| voir(d, true)).collect())),
+    let changes = std::mem::take(&mut vue.changes);
+    let fermes = match vue.fermes.take() {
+        None => Arc::new(Ranges::new(a_voir().map(|d| voir(d, true)))),
+        // Le même nombre et aucun changement : personne n'a fermé ni rouvert.
+        Some(x) if changes.is_empty() && x.total == a_voir().count() => x,
+        Some(x) => Arc::new(rafraichir(&x, changes, a_voir, |d| voir(d, true))),
     };
     vue.fermes = Some(fermes.clone());
-    let ouverts = Arc::new(Ranges::new(ouverts.iter().map(|d| voir(d, false)).collect()));
+    let ouverts = Arc::new(Ranges::new(ouverts.iter().map(|d| voir(d, false))));
     vue.depots = Some(DepotsVus { ouverts, fermes });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    use beta1_common::geo::TileId;
 
     /// À `km` tiles à l'est.
     fn a(km: i32) -> Pos {
@@ -180,7 +240,7 @@ mod tests {
     #[test]
     fn les_fermes_ne_sont_relus_que_s_ils_changent() {
         let mut app = App::new();
-        app.insert_resource(Tick(0)).init_resource::<Ruines>().init_resource::<VueDepots>();
+        app.insert_resource(Tick(horaire::DEPOTS)).init_resource::<Ruines>().init_resource::<VueDepots>();
         app.add_systems(Update, voir_depots);
         let depot = |n, q| Depot::fixe(n, a(0), 50.0, vec![(beta1_common::catalogue::IdRessource(0), q)]);
         let ouvert = app.world_mut().spawn(depot(0, 1.0)).id();
@@ -202,5 +262,33 @@ mod tests {
         assert_eq!(stocks(&voir(&mut app)), [(0, true, 3.0), (1, true, 4.0)]);
         app.world_mut().entity_mut(ferme).remove::<Ferme>();
         assert_eq!(stocks(&voir(&mut app)), [(1, false, 4.0), (0, true, 3.0)]);
+    }
+
+    /// Un dépôt qui rouvre ne fait refaire que son bloc.
+    #[test]
+    fn seul_le_bloc_d_un_depot_qui_change_est_refait() {
+        let mut app = App::new();
+        app.insert_resource(Tick(horaire::DEPOTS)).init_resource::<Ruines>().init_resource::<VueDepots>();
+        app.add_systems(Update, voir_depots);
+        let mut poser = |n: u32| {
+            let d = Depot::fixe(n, a(n as i32 * 2 * BLOC), 50.0, vec![]);
+            app.world_mut().spawn((d, Ferme)).id()
+        };
+        let ids = [0, 1, 2].map(&mut poser);
+        let voir = |app: &mut App| {
+            app.update();
+            app.world().resource::<VueDepots>().depots.clone().unwrap()
+        };
+        let avant = voir(&mut app);
+        // L'un ferme pendant qu'un autre rouvre : leur nombre ne change pas.
+        app.world_mut().entity_mut(ids[1]).remove::<Ferme>();
+        app.world_mut().spawn((Depot::fixe(3, a(6 * BLOC), 50.0, vec![]), Ferme));
+        let apres = voir(&mut app);
+        assert_eq!(apres.fermes.iter().map(|d| d.numero).collect::<Vec<_>>(), [0, 2, 3]);
+        assert_eq!((apres.fermes.total, apres.ouverts.total), (3, 1));
+        for n in [0, 2] {
+            let b = bloc(a(n * 2 * BLOC).tile);
+            assert!(Arc::ptr_eq(&avant.fermes.blocs[&b], &apres.fermes.blocs[&b]), "bloc {b:?} refait");
+        }
     }
 }
