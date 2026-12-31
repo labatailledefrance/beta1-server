@@ -151,6 +151,13 @@ const FILE_URGENTS: usize = 128;
 const ETATS_EN_RETARD: usize = 4;
 /// Période des densités (ticks) : toutes les 2 s.
 pub const PERIODE_DENSITES: u64 = crate::app::secondes(2);
+
+/// L'état du tick `tick` porte ce qui se voit de loin (densités, positions, communes, feux, corps), pour qui n'en reçoit
+/// qu'un sur `sur`.
+pub fn au_lointain(tick: u64, sur: u64) -> bool {
+    crate::app::a_son_tour(tick, sur * PERIODE_DENSITES, crate::horaire::LOINTAIN)
+}
+
 /// Période des dépôts dans l'instantané (ticks) : 1 s.
 pub const PERIODE_DEPOTS: u64 = crate::app::secondes(1);
 /// Portée des densités autour de la vue (m, jusqu'au centre des tiles).
@@ -191,7 +198,8 @@ impl ZombieInst {
 pub struct Instantane {
     /// Tick.
     pub tick: u64,
-    /// Zombies, par tile.
+    /// Tiles actives, et leurs zombies : ceux de toutes les tiles quand les densités partent, sinon des seules tiles
+    /// proches d'une vue, les autres vides.
     pub tiles: BTreeMap<TileId, Vec<ZombieInst>>,
     /// Densité par case de 50 m, les ticks où elle est envoyée ; comptée par le premier joueur qui la lit
     /// ([`Instantane::densites`]).

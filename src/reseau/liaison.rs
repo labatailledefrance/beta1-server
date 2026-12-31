@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use beta1_common::protocol::NiveauLiaison;
 
-use super::PERIODE_DENSITES;
+use super::au_lointain;
 use super::etat::PERIODE_ETAT;
 
 /// Attente à partir de laquelle chaque niveau s'impose, du premier au dernier.
@@ -56,7 +56,7 @@ pub fn part(niveau: NiveauLiaison, tick: u64) -> Part {
     let lointain = match niveau {
         NiveauLiaison::Libre => true,
         NiveauLiaison::Engorgee => false,
-        _ => tick.is_multiple_of(LOINTAIN_RALENTI * PERIODE_DENSITES),
+        _ => au_lointain(tick, LOINTAIN_RALENTI),
     };
     Part { proche: tick.is_multiple_of(proche), lointain }
 }
@@ -185,6 +185,7 @@ pub fn nom(niveau: NiveauLiaison) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reseau::PERIODE_DENSITES;
 
     /// Un lien simulé : il garde `file` octets en attente, en passe `debit` par seconde, et l'aller-retour dure
     /// `distance`.
@@ -302,7 +303,7 @@ mod tests {
         assert_eq!(parts(NiveauLiaison::ProcheRalenti, 8), (40, 1));
         assert_eq!(parts(NiveauLiaison::Engorgee, 8), (8, 0));
         // Le lointain ralenti tombe sur un tick qui porte densités et positions.
-        assert!(part(NiveauLiaison::ProcheRalenti, LOINTAIN_RALENTI * PERIODE_DENSITES).lointain);
-        const { assert!((LOINTAIN_RALENTI * PERIODE_DENSITES).is_multiple_of(PERIODE_DENSITES)) };
+        let tick = LOINTAIN_RALENTI * PERIODE_DENSITES + crate::horaire::LOINTAIN;
+        assert!(part(NiveauLiaison::ProcheRalenti, tick).lointain && au_lointain(tick, 1));
     }
 }

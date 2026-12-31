@@ -94,8 +94,9 @@ use beta1_common::vue::Conditions;
 
 use super::{ABord, Intention, Mobile, Unite};
 use crate::aeronefs::{Aeronef, Vol};
-use crate::app::{DT, ScenarioEnCours, Tick};
+use crate::app::{DT, ScenarioEnCours, Tick, a_son_tour};
 use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, MunitionArme, TypeArme};
+use crate::horaire;
 use crate::incendies::fumee::Voiles;
 use crate::incendies::{self, Allumage, Flammes};
 use crate::logistique::{Demande, Demandeur};
@@ -810,26 +811,36 @@ fn passagers_qui_tirent<'a>(
     toutes: &AuSol,
     passagers: &'a mut Query<Passager, SansPlace>,
 ) -> Vec<Tireur<'a>> {
+    let lots = BatchingStrategy::new().min_batch_size(LOT_TIREURS);
     // Par véhicule d'où l'on tire : où il est, s'il roule, et combien y tirent encore.
-    let tirables = toutes.iter().filter_map(|(u, m)| {
-        let n = catalogue.unite(u.genre)?.vehicule.as_ref()?.tireurs;
-        (n > 0 && !avaries.detruit(u.numero)).then_some((u.numero, (m.pos, !crate::vehicules::a_l_arret(m), n)))
-    });
-    let mut bords: std::collections::BTreeMap<u32, (Pos, bool, u16)> = tirables.collect();
+    let mut tirables = Parallel::<Vec<(u32, (Pos, bool, u16))>>::default();
+    toutes.par_iter().batching_strategy(lots.clone()).for_each_init(
+        || tirables.borrow_local_mut(),
+        |tirables, (u, m)| {
+            let n = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()).map_or(0, |v| v.tireurs);
+            if n > 0 && !avaries.detruit(u.numero) {
+                tirables.push((u.numero, (m.pos, !crate::vehicules::a_l_arret(m), n)));
+            }
+        },
+    );
+    let mut bords: std::collections::BTreeMap<u32, (Pos, bool, u16)> = tirables.drain().collect();
     if bords.is_empty() {
         return Vec::new();
     }
-    // Des dizaines de milliers d'hommes sont à bord de la flotte, ceux d'un même navire à la suite.
-    let mut dernier = (0, bords.contains_key(&0));
-    let mut y_tire = |vehicule: u32| {
-        if dernier.0 != vehicule {
-            dernier = (vehicule, bords.contains_key(&vehicule));
-        }
-        dernier.1
-    };
-    let mut liste: Vec<_> = passagers.iter_mut().filter(|(_, b, ..)| y_tire(b.vehicule)).collect();
+    // Des dizaines de milliers d'hommes sont à bord de la flotte : chaque thread en relit une part.
+    let mut releves = Parallel::<Vec<PassagerArme<'a>>>::default();
+    passagers.par_iter_mut().batching_strategy(lots).for_each_init(
+        || releves.borrow_local_mut(),
+        |releves, x| {
+            if bords.contains_key(&x.1.vehicule) {
+                releves.push(x);
+            }
+        },
+    );
+    let mut liste: Vec<PassagerArme> = Vec::new();
+    releves.drain_into(&mut liste);
     liste.sort_unstable_by_key(|x| x.0.numero);
-    let tireur = |(u, b, mut feu, sante): (&Unite, &ABord, Mut<'a, Feu>, Option<&crate::sante::Sante>)| {
+    let tireur = |(u, b, mut feu, sante): PassagerArme<'a>| {
         let (pos, en_mouvement, reste) = bords.get_mut(&b.vehicule)?;
         let ty = catalogue.unite(u.genre)?;
         let a_balles = |d: &crate::catalogue::Dotation| {
@@ -875,6 +886,8 @@ fn piles(sante: Option<&crate::sante::Sante>) -> f32 {
 
 /// Un passager, d'un véhicule ou d'autre chose.
 type Passager = (&'static Unite, &'static ABord, &'static mut Feu, Option<&'static crate::sante::Sante>);
+/// Le même, tel que la requête le rend.
+type PassagerArme<'a> = (&'a Unite, &'a ABord, Mut<'a, Feu>, Option<&'a crate::sante::Sante>);
 /// Il n'est ni au sol ni un aéronef.
 type SansPlace = (Without<Mobile>, Without<Aeronef>);
 
@@ -1367,7 +1380,7 @@ pub fn demander_munitions(
     aeronefs: Query<(&Aeronef, &Vol, &Feu)>,
     mut demandes: MessageWriter<Demande>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE_REAPPRO) {
+    if !a_son_tour(tick.0, PERIODE_REAPPRO, horaire::MUNITIONS) {
         return;
     }
     // La plupart ne manquent de rien : seules celles qui demandent se rangent.

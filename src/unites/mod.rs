@@ -119,7 +119,9 @@ pub mod traitement;
 pub mod trajet;
 pub mod travail;
 
+use bevy::ecs::batching::BatchingStrategy;
 use bevy::prelude::*;
+use bevy::utils::Parallel;
 
 use beta1_common::catalogue::{Colis, IdFormation, IdRessource, Remise, TypeConstruction};
 use beta1_common::geo::{Pos, TileId, cap_radians};
@@ -942,80 +944,85 @@ fn reconcilier(
     mut unites: Query<EtatReconcilie>,
     mut embarquements: MessageWriter<DemandeEmbarquement>,
 ) {
-    let mut demandes = Vec::new();
+    let mut demandes = Parallel::<Vec<DemandeEmbarquement>>::default();
+    let lots = BatchingStrategy::new().min_batch_size(evitement::LOT);
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
     // On passe un gué au ralenti (A-08) : la seule eau où l'on avance.
     let gue = catalogue.eaux().map_or(1.0, |e| e.allure);
     let dans_l_eau = |p: Pos| passage(&actives, &terrains, p).is_some_and(|x| x & P_EAU != 0);
-    for (u, m, ordre, mut trajet, mut intention, carburant, sante, dedans, postee) in &mut unites {
-        let Some(t) = catalogue.unite(u.genre) else { continue };
-        // Entrée dans un bâtiment (B-02) ou postée en haut d'une tour : elle ne bouge plus.
-        if dedans || postee {
-            if intention.vitesse != [0.0; 2] {
-                intention.vitesse = [0.0; 2];
+    // Chacune ne décide que d'elle-même : toute l'armée se partage les threads.
+    unites.par_iter_mut().batching_strategy(lots).for_each_init(
+        || demandes.borrow_local_mut(),
+        |demandes, (u, m, ordre, mut trajet, mut intention, carburant, sante, dedans, postee)| {
+            let Some(t) = catalogue.unite(u.genre) else { return };
+            // Entrée dans un bâtiment (B-02) ou postée en haut d'une tour : elle ne bouge plus.
+            if dedans || postee {
+                if intention.vitesse != [0.0; 2] {
+                    intention.vitesse = [0.0; 2];
+                }
+                // Un hélicoptère au treuil la prend par le toit.
+                if let (true, Ordre::Embarquer { vehicule, .. }) = (dedans, *ordre) {
+                    demandes.push(DemandeEmbarquement { unite: u.numero, vehicule, pos: m.pos });
+                }
+                return;
             }
-            // Un hélicoptère au treuil la prend par le toit.
-            if let (true, Ordre::Embarquer { vehicule, .. }) = (dedans, *ordre) {
+            let debandade = sante.is_some_and(|s| s.debandade.is_some());
+            if let Ordre::Embarquer { vehicule, but } = *ordre
+                && arrivee_a_bord(quais.a_quai.get(&vehicule), m.pos, but)
+                && !debandade
+            {
                 demandes.push(DemandeEmbarquement { unite: u.numero, vehicule, pos: m.pos });
             }
-            continue;
-        }
-        let debandade = sante.is_some_and(|s| s.debandade.is_some());
-        if let Ordre::Embarquer { vehicule, but } = *ordre
-            && arrivee_a_bord(quais.a_quai.get(&vehicule), m.pos, but)
-            && !debandade
-        {
-            demandes.push(DemandeEmbarquement { unite: u.numero, vehicule, pos: m.pos });
-        }
-        // Blessé, malade : plus lent ; en débandade, il court vers sa fuite (A-18).
-        let facteur = sante.map_or(1.0, |s| s.vitesse);
-        let vitesse = match but_voulu(ordre, sante) {
-            None => [0.0; 2],
-            // Véhicule à sec, au plein, immobilisé par le souffle, sans conducteur, ou que des passagers font attendre :
-            // l'ordre reste.
-            Some(_)
-                if carburant.is_some_and(|c| c.immobile())
-                    || avaries.immobilise(u.numero)
-                    || sans_conducteur.0.contains(&u.numero)
-                    || motorises.attend(u.numero) =>
-            {
-                [0.0; 2]
-            }
-            // Trajet pas encore calculé, ou sans chemin : on attend sur place.
-            Some(but) if trajet.pour != Some(but) || trajet.echec => [0.0; 2],
-            Some(_) => {
-                // Pas franchis.
-                croisement::franchir(&mut trajet, m.pos);
-                match (trajet.pas.front().copied(), trajet.arrivee) {
-                    (Some(p), _) => {
-                        if trajet.pas.len() == 1 && m.pos.distance(p.pos) < ARRIVEE {
-                            trajet.franchir();
-                        }
-                        // Le pas porte la vitesse permise : hors route, celle de l'unité ; sur la route,
-                        // celle de sa classe d'itinéraire, bornée par la sienne.
-                        let vitesse = if debandade { p.vitesse.max(t.vitesse_course) } else { p.vitesse };
-                        // La boue, la neige et le verglas ralentissent les véhicules (A-11).
-                        let classe = t.vehicule.as_ref().and(catalogue.itineraire(t.itineraire));
-                        let allure = classe.map_or(1.0, |c| c.allure(p.revetu, &ciel.meteo(m.pos)));
-                        croisement::vers_le_pas(&mut trajet, m, p.pos, vitesse * allure)
-                    }
-                    // Arrivée : l'état désiré reste. Poussée loin, l'unité refait son itinéraire.
-                    (None, Some(a)) if m.pos.distance(a) > ECART_REPLANIFIER => {
-                        trajet.pour = None;
-                        [0.0; 2]
-                    }
-                    (None, Some(a)) => vers(m.pos, a, t.vitesse_marche),
-                    (None, None) => [0.0; 2],
+            // Blessé, malade : plus lent ; en débandade, il court vers sa fuite (A-18).
+            let facteur = sante.map_or(1.0, |s| s.vitesse);
+            let vitesse = match but_voulu(ordre, sante) {
+                None => [0.0; 2],
+                // Véhicule à sec, au plein, immobilisé par le souffle, sans conducteur, ou que des passagers font
+                // attendre : l'ordre reste.
+                Some(_)
+                    if carburant.is_some_and(|c| c.immobile())
+                        || avaries.immobilise(u.numero)
+                        || sans_conducteur.0.contains(&u.numero)
+                        || motorises.attend(u.numero) =>
+                {
+                    [0.0; 2]
                 }
+                // Trajet pas encore calculé, ou sans chemin : on attend sur place.
+                Some(but) if trajet.pour != Some(but) || trajet.echec => [0.0; 2],
+                Some(_) => {
+                    // Pas franchis.
+                    croisement::franchir(&mut trajet, m.pos);
+                    match (trajet.pas.front().copied(), trajet.arrivee) {
+                        (Some(p), _) => {
+                            if trajet.pas.len() == 1 && m.pos.distance(p.pos) < ARRIVEE {
+                                trajet.franchir();
+                            }
+                            // Le pas porte la vitesse permise : hors route, celle de l'unité ; sur la route,
+                            // celle de sa classe d'itinéraire, bornée par la sienne.
+                            let vitesse = if debandade { p.vitesse.max(t.vitesse_course) } else { p.vitesse };
+                            // La boue, la neige et le verglas ralentissent les véhicules (A-11).
+                            let classe = t.vehicule.as_ref().and(catalogue.itineraire(t.itineraire));
+                            let allure = classe.map_or(1.0, |c| c.allure(p.revetu, &ciel.meteo(m.pos)));
+                            croisement::vers_le_pas(&mut trajet, m, p.pos, vitesse * allure)
+                        }
+                        // Arrivée : l'état désiré reste. Poussée loin, l'unité refait son itinéraire.
+                        (None, Some(a)) if m.pos.distance(a) > ECART_REPLANIFIER => {
+                            trajet.pour = None;
+                            [0.0; 2]
+                        }
+                        (None, Some(a)) => vers(m.pos, a, t.vitesse_marche),
+                        (None, None) => [0.0; 2],
+                    }
+                }
+            };
+            let facteur = if vitesse != [0.0; 2] && dans_l_eau(m.pos) { facteur * gue } else { facteur };
+            let vitesse = attelages.brider(&catalogue, u, [vitesse[0] * facteur, vitesse[1] * facteur]);
+            if intention.vitesse != vitesse {
+                intention.vitesse = vitesse;
             }
-        };
-        let facteur = if vitesse != [0.0; 2] && dans_l_eau(m.pos) { facteur * gue } else { facteur };
-        let vitesse = attelages.brider(&catalogue, u, [vitesse[0] * facteur, vitesse[1] * facteur]);
-        if intention.vitesse != vitesse {
-            intention.vitesse = vitesse;
-        }
-    }
-    demandes.sort_unstable_by_key(|d| d.unite);
+        },
+    );
+    let demandes = evitement::ranger(demandes.iter_mut().map(std::mem::take), |d| d.unite);
     embarquements.write_batch(demandes);
 }
 

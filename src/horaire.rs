@@ -6,9 +6,9 @@
 //! secondes garde le même rang : jamais deux travaux lourds au même tick.
 //!
 //! Le rang 0, la seconde ronde, est à tous ceux qui ne pèsent rien ou qui s'enchaînent d'un domaine à l'autre (énergie,
-//! production, incendies) et aux densités envoyées aux joueurs ; le 10 au second champ de poursuite des zombies. Un
-//! message ne vit que deux ticks : qui en lit un d'un travail périodique passe au même tick que lui. L'état part aux
-//! joueurs aux ticks pairs : une vue qu'il emporte a un rang pair.
+//! production, incendies) ; le 10 au second champ de poursuite des zombies. Un message ne vit que deux ticks : qui en
+//! lit un d'un travail périodique passe au même tick que lui. L'état part aux joueurs aux ticks pairs : une vue qu'il
+//! emporte a un rang pair.
 
 /// La vue contrôle : zombies et corps de chaque commune.
 pub const CONTROLE: u64 = 1;
@@ -17,6 +17,10 @@ pub const TRANSPORTS: u64 = 2;
 /// Ce qui est à bord, envoyé aux joueurs : deux fois par seconde, avec les transports puis dix ticks plus tard, loin des
 /// deux ticks les plus chargés.
 pub const BORD: u64 = TRANSPORTS;
+/// Ce que les joueurs voient de loin, toutes les deux secondes : densités, positions, communes, feux, corps.
+pub const LOINTAIN: u64 = NOYADE;
+/// Munitions que demandent les unités à l'arrêt.
+pub const MUNITIONS: u64 = FUITE;
 /// Rues sécurisées.
 pub const SECURITE: u64 = 3;
 /// Dépôts et embarqués envoyés aux joueurs.
@@ -81,6 +85,8 @@ mod tests {
         rangs.sort_unstable();
         assert!(rangs.windows(2).all(|x| x[0] < x[1]), "{rangs:?}");
         assert!(rangs[0] > 0 && rangs[rangs.len() - 1] < secondes(1) && !rangs.contains(&(secondes(1) / 2)));
-        assert!([ALERTES, DEPOTS, ORGANIGRAMME, TRANSPORTS].iter().all(|r| r.is_multiple_of(PERIODE_ETAT)));
+        assert!(
+            [ALERTES, BORD, DEPOTS, LOINTAIN, ORGANIGRAMME, TRANSPORTS].iter().all(|r| r.is_multiple_of(PERIODE_ETAT))
+        );
     }
 }

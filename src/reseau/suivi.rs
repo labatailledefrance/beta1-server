@@ -22,13 +22,15 @@ use std::collections::VecDeque;
 use bevy::platform::collections::HashMap;
 
 use beta1_common::geo::{Pos, TILE_SIZE, TileId};
-use beta1_common::protocol::{Correction, ETAT_ERRANCE, Estime, Pose, ServerMessage};
+use beta1_common::protocol::{Correction, ETAT_ERRANCE, Estime, Pose, RAYON_MAX, ServerMessage};
 
 use super::Instantane;
 use super::etat::PERIODE_ETAT;
 
 /// Hystérésis au bord de la vue : un zombie suivi n'est retiré qu'au-delà de 108 % du rayon.
 const HYSTERESIS: f32 = 1.08;
+/// Au-delà, un zombie n'est ni montré ni suivi, si grande que soit la vue (m).
+pub const PORTEE: f32 = RAYON_MAX * HYSTERESIS;
 /// Ce dont un zombie montré en chemin peut dépasser le bord de sa tile (m).
 const DEBORD: f32 = 10.0;
 /// Zombie comparé à chaque état jusqu'à [`PROCHE`] m de la vue, un état sur quatre jusqu'à [`MOYEN`], un sur huit au-delà.
