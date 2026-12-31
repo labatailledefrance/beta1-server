@@ -72,6 +72,7 @@ pub mod pont;
 pub mod ravitaillement;
 mod repli;
 pub mod saut;
+pub mod service;
 pub mod soute;
 mod tour;
 pub mod treuil;
@@ -84,7 +85,7 @@ use bevy::prelude::*;
 use beta1_common::catalogue::IdRessource;
 use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId, cap_radians};
-use beta1_common::protocol::{Consigne, Largage, Patrouille, PhaseVol};
+use beta1_common::protocol::{Consigne, Largage, Patrouille, PhaseVol, RefusVol};
 
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef, TypeAeronef, TypeBombe};
@@ -384,6 +385,15 @@ pub struct BruitRotor {
     pub portee: f32,
 }
 
+/// Un aéronef n'exécute pas son ordre (phase Decision) : dit au joueur qui l'a donné.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VolRefuse {
+    /// Son numéro.
+    pub numero: u32,
+    /// Pourquoi.
+    pub refus: RefusVol,
+}
+
 /// Décisions de vol (phase Decision).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Pilotage;
@@ -443,6 +453,8 @@ impl Plugin for AeronefsPlugin {
             .add_message::<Perdue>()
             .add_message::<epaves::Ecrase>()
             .add_message::<BruitRotor>()
+            .add_message::<VolRefuse>()
+            .init_resource::<service::VuePistes>()
             .add_systems(
                 FixedUpdate,
                 (appliquer_ordres, autoriser_frappes)
@@ -529,6 +541,10 @@ impl Plugin for AeronefsPlugin {
             .add_systems(
                 FixedUpdate,
                 (recevoir_plein, avaries::reparer, entretien::entretenir).in_set(Phase::Logistique).after(Service),
+            )
+            .add_systems(
+                FixedUpdate,
+                service::relever.in_set(Phase::Sortie).run_if(|tick: Res<Tick>| tick.0.is_multiple_of(PERIODE)),
             );
     }
 }
@@ -1001,25 +1017,26 @@ fn reconnaitre(
 
 /// Un hélicoptère posé du type `t` décolle s'il a de quoi suivre son ordre, sinon l'ordre est sans objet et il tient ; si
 /// les nuages lui cachent ce qu'il doit frapper (`attend`), il le garde. `a_bord` : son carburant et ses munitions de
-/// frappe ; `place` : son spot, sur un pont.
+/// frappe ; `place` : son spot, sur un pont. Rend pourquoi il ne part pas, s'il faut le dire.
 fn au_repos(
     t: &TypeAeronef,
     (v, o): (&mut Vol, &mut OrdreVol),
     a_bord: (f32, u16),
     place: Option<Appontage>,
     attend: bool,
-) {
+) -> Option<RefusVol> {
     let (reservoir, munitions) = a_bord;
-    let part = match *o {
-        OrdreVol::Frapper { .. } if attend => return,
-        OrdreVol::Frapper { .. } => reservoir > t.reservoir * RESERVE && munitions > 0,
-        OrdreVol::Patrouiller { .. } | OrdreVol::Passer { .. } => reservoir > t.reservoir * RESERVE,
-        OrdreVol::Poser { but } => reservoir > 0.0 && v.pos.distance(but) > DEJA_LA,
-        OrdreVol::Treuiller { .. } => reservoir > 0.0,
-        OrdreVol::Apponter { navire } => reservoir > 0.0 && place.is_none_or(|p| p.navire != navire),
-        OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Larguer { .. } => return,
+    let (partirait, reserve) = match *o {
+        OrdreVol::Frapper { .. } if attend => return None,
+        OrdreVol::Frapper { .. } => (munitions > 0, RESERVE),
+        OrdreVol::Patrouiller { .. } | OrdreVol::Passer { .. } => (true, RESERVE),
+        OrdreVol::Poser { but } => (v.pos.distance(but) > DEJA_LA, 0.0),
+        OrdreVol::Treuiller { .. } => (true, 0.0),
+        OrdreVol::Apponter { navire } => (place.is_none_or(|p| p.navire != navire), 0.0),
+        OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Larguer { .. } => return None,
     };
-    if part {
+    let a_sec = reservoir <= t.reservoir * reserve;
+    if partirait && !a_sec {
         v.phase = PhaseVol::Montee;
         v.poser = None;
         // Lancé par catapulte vers où il va.
@@ -1027,8 +1044,10 @@ fn au_repos(
             v.elan.vitesse = vers(v.pos, but, t.vitesse * CATAPULTE);
             v.cap = v.elan.vitesse[1].atan2(v.elan.vitesse[0]);
         }
+        None
     } else {
         *o = OrdreVol::Tenir;
+        partirait.then_some(RefusVol::Carburant)
     }
 }
 
@@ -1054,14 +1073,14 @@ fn descente(t: &TypeAeronef, hauteur: f32) -> f32 {
 /// En croisière vers le point `but` où il va se poser, à la vitesse `allure` : en approche, il choisit la case où se
 /// poser, à l'écart des places `prises`, puis y va et y descend. Il dépose d'abord sa charge suspendue, et se pose à l'écart d'elle ;
 /// sans place où se poser, il passe au treuil ([`treuil`]). `terrain` : celui de la tile du point, si elle est active ;
-/// `aux_avions` : ce qu'il leur laisse autour d'un point ([`zones::aux_avions`]).
+/// `aux_avions` : ce qu'il leur laisse autour d'un point ([`zones::aux_avions`]). Rend pourquoi il y renonce.
 fn aller_se_poser(
     (a, t): (&Aeronef, &TypeAeronef),
     (v, o): (&mut Vol, &mut OrdreVol),
     (but, allure): (Pos, f32),
     (terrain, aux_avions): (Option<&Terrain>, impl Fn(Pos) -> Vec<Emprise>),
     (prises, (soute, travail)): (&mut Vec<Pos>, (&Soute, &Treuillage)),
-) {
+) -> Option<RefusVol> {
     // Case déjà choisie pour ce point, sinon le point lui-même.
     v.poser = v.poser.filter(|(_, b)| *b == but);
     let suspendue = treuil::charge(t, soute).is_some();
@@ -1078,7 +1097,7 @@ fn aller_se_poser(
             None => {
                 info!(numero = a.numero, "aéronef : aucune case où se poser");
                 *o = treuil::a_defaut(t, but, terrain);
-                return;
+                return (*o == OrdreVol::Tenir).then_some(RefusVol::Place);
             }
         }
     }
@@ -1092,6 +1111,7 @@ fn aller_se_poser(
         treuil::prendre_place(t, v);
     }
     // Sinon, au-dessus du point, il attend la tile en vol stationnaire.
+    None
 }
 
 /// En croisière : il suit son circuit, va au point où il passe, ou rejoint le pont où il se pose, où il descend une fois
@@ -1205,7 +1225,7 @@ fn decider(
     (horloge, meteo): (Res<Horloge>, Res<Meteo>),
     (navires, constructions): (Query<(&Navire, &Nage)>, Query<&Construction>),
     escadrilles: Res<Escadrilles>,
-    mut activer: MessageWriter<ActiverTile>,
+    (mut activer, mut refuses): (MessageWriter<ActiverTile>, MessageWriter<VolRefuse>),
 ) {
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let ponts = ponts(&catalogue, navires.iter());
@@ -1278,9 +1298,10 @@ fn decider(
         let suivi = escadrilles.hauteur(a.numero).unwrap_or(f32::INFINITY);
         let haute = hauteur_voulue(t, &v, &o, appontage).min(suivi);
         prendre_sa_hauteur(t, &mut v, &o, haute);
+        let mut refus = None;
         match v.phase {
             PhaseVol::Pose => {
-                au_repos(t, (&mut v, &mut o), (reservoir.0, emport.nombre), place, attend);
+                refus = au_repos(t, (&mut v, &mut o), (reservoir.0, emport.nombre), place, attend);
                 // Il quitte le pont où il était.
                 if v.phase == PhaseVol::Montee {
                     spots.rendre(place.take());
@@ -1303,7 +1324,8 @@ fn decider(
                     let (terrain, places) = (terrain(but.tile), (&mut prises, au_treuil));
                     let sol = |t| actives.0.get(&t).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain);
                     let aux_avions = |p| zones::aux_avions(&catalogue, &constructions, p, sol);
-                    aller_se_poser((a, t), (&mut v, &mut o), (but, allure), (terrain.as_deref(), aux_avions), places);
+                    let ou = (terrain.as_deref(), aux_avions);
+                    refus = aller_se_poser((a, t), (&mut v, &mut o), (but, allure), ou, places);
                 }
                 // Aussi celui qui n'a pas trouvé où se poser.
                 if let OrdreVol::Treuiller { but, .. } = o {
@@ -1320,6 +1342,7 @@ fn decider(
             // Un hélicoptère ne roule pas.
             PhaseVol::Roulage | PhaseVol::Taxi => v.phase = PhaseVol::Pose,
         }
+        refuses.write_batch(refus.map(|refus| VolRefuse { numero: a.numero, refus }));
         vol.set_if_neq(v);
         ordre.set_if_neq(o);
         sur_pont.set_if_neq(SurPont(place));

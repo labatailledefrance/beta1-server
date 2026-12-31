@@ -34,6 +34,7 @@ use crate::aeronefs::epaves::Epaves;
 use crate::aeronefs::heliportage::Heliportage;
 use crate::aeronefs::navette::NavetteLargage;
 use crate::aeronefs::pont::{SurPont, en_haute_mer};
+use crate::aeronefs::service::VuePistes;
 use crate::aeronefs::{Aeronef, Cellule, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::alertes::Alertes;
 use crate::app::{Phase, Tick, a_son_tour, secondes};
@@ -216,6 +217,7 @@ pub fn brancher(app: &mut App) {
             FixedUpdate,
             broadcast_state
                 .after(Vues)
+                .after(crate::aeronefs::service::relever)
                 .after(noter)
                 .after(crate::commandement::VueSet)
                 .after(crate::actions::Observation)
@@ -691,8 +693,8 @@ fn broadcast_state(
         ResMut<VueArmes>,
         ResMut<Evenements>,
     ),
-    ((constructions, installations, coupures), alertes, (organigramme, suites), (actions, transports)): (
-        (Res<VueConstructions>, Res<VueInstallations>, Res<crate::routes::vue::VueCoupures>),
+    ((constructions, installations, coupures, pistes), alertes, (organigramme, suites), (actions, transports)): (
+        (Res<VueConstructions>, Res<VueInstallations>, Res<crate::routes::vue::VueCoupures>, Res<VuePistes>),
         Res<Alertes>,
         (Res<OrganigrammeVu>, Res<Suites>),
         (Res<crate::actions::ActionsEnCours>, Res<crate::transports::Transports>),
@@ -792,6 +794,7 @@ fn broadcast_state(
         traversees: traversees.vues.clone(),
         cales: cales.0.clone(),
         installations: installations.0.clone(),
+        pistes: pistes.vues.clone(),
         epaves: v.epaves.clone(),
         consignes_tir: v.consignes_tir.clone(),
         degats: v.degats.1.clone(),

@@ -46,7 +46,7 @@ use std::collections::BTreeSet;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId, cap_radians};
-use beta1_common::piste::{self, RefPiste};
+use beta1_common::piste::{self, Piste, RefPiste, RefusVol};
 use beta1_common::protocol::{Largage as Quoi, Patrouille, PhaseVol};
 
 use super::axe::{self, ATTEINT, Frappe, Largue, VISEE, scalaire};
@@ -59,7 +59,9 @@ use super::plafond;
 use super::pont::{self, Spots, SurPont};
 use super::saut::{self, Sauteurs};
 use super::soute::Soute;
-use super::{Aeronef, BruitRotor, Emport, OrdreVol, Perdue, RESERVE, Reservoir, Vol, bombe_de, ecopage, vers};
+use super::{
+    Aeronef, BruitRotor, Emport, OrdreVol, Perdue, RESERVE, Reservoir, Vol, VolRefuse, bombe_de, ecopage, vers,
+};
 use crate::app::{DT, Tick};
 use crate::catalogue::{Catalogue, Gabarit, IdConstruction, TypeAeronef, VoilureFixe};
 use crate::constructions::Construction;
@@ -285,9 +287,14 @@ enum Validation {
     /// Terrain autour du point pas encore lu : il attend.
     Attente,
     /// Refusé : pourquoi.
-    Refus(&'static str),
+    Refus(RefusVol),
     /// Accepté : la piste désignée.
     Piste(RefPiste),
+}
+
+/// La base de la piste `r` a sa garnison (LOCATIONS), ou `r` s'en passe : elle est sommaire, ou n'est dans aucune base.
+pub(super) fn base_tenue(tenue: &Tenue, r: RefPiste, piste: &Piste) -> bool {
+    r.sommaire() || tenue.lieux.autour_de(piste.milieu(r.tile), "aerien").is_none_or(|k| tenue.tenu(k))
 }
 
 /// Ordre de se poser en `but` pour un avion de voilure `f` : la piste assez longue la plus proche du point où il sait se
@@ -308,16 +315,15 @@ fn valider(
     }
     let pistes = pistes.autour(but, |t| terrains.terrain(t));
     let Some(r) = piste::designee(pistes.iter().map(|(r, p)| (*r, p)), but, f) else {
-        return Validation::Refus("aucune piste assez longue près du point");
+        return Validation::Refus(RefusVol::Piste);
     };
-    let milieu = pistes.iter().find(|x| x.0 == r && !r.sommaire()).map(|(r, p)| p.milieu(r.tile));
-    if milieu.and_then(|p| tenue.lieux.autour_de(p, "aerien")).is_some_and(|k| !tenue.tenu(k)) {
-        return Validation::Refus("la base n'a pas sa garnison");
+    if pistes.iter().any(|(x, p)| *x == r && !base_tenue(tenue, r, p)) {
+        return Validation::Refus(RefusVol::Garnison);
     }
     if emplacements.iter().any(|e| e.piste == r && !pris.contains(&e.numero) && e.gabarit.accueille(f.gabarit)) {
         Validation::Piste(r)
     } else {
-        Validation::Refus("aucun emplacement libre à son gabarit sur la piste")
+        Validation::Refus(RefusVol::Emplacement)
     }
 }
 
@@ -467,7 +473,7 @@ pub fn decider(
     )>,
     (navires, autres_ponts): (Query<(&Navire, &Nage)>, Query<&SurPont, Without<Avion>>),
     (incendies, sauteurs): (Res<Incendies>, Res<Sauteurs>),
-    mut activer: MessageWriter<ActiverTile>,
+    (mut activer, mut refuses): (MessageWriter<ActiverTile>, MessageWriter<VolRefuse>),
 ) {
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let emplacements = emplacements(constructions.iter(), &catalogue);
@@ -526,8 +532,9 @@ pub fn decider(
             av.destination = None;
             match valider(but, f, &mut terrains, (&pistes, &tenue), &emplacements, &pris) {
                 Validation::Attente => attend_les_tiles = true,
-                Validation::Refus(r) => {
-                    info!(numero = a.numero, "avion : ordre de se poser refusé, {r}");
+                Validation::Refus(refus) => {
+                    info!(numero = a.numero, ?refus, "avion : ordre de se poser refusé");
+                    refuses.write(VolRefuse { numero: a.numero, refus });
                     o = OrdreVol::Tenir;
                 }
                 Validation::Piste(r) => av.destination = Some((but, r)),
@@ -535,12 +542,15 @@ pub fn decider(
         }
         match v.phase {
             PhaseVol::Pose => {
-                let veut_voler = !attend
-                    && match o {
-                        OrdreVol::Poser { but } => reservoir.0 > 0.0 && va_se_poser(&av, v.pos, but, &emplacements),
-                        _ => reservoir.0 > t.reservoir * RESERVE && a_faire(&o, t, (emport.nombre, a_larguer)),
-                    };
+                let (partirait, a_sec) = match o {
+                    OrdreVol::Poser { but } => (va_se_poser(&av, v.pos, but, &emplacements), reservoir.0 <= 0.0),
+                    _ => (a_faire(&o, t, (emport.nombre, a_larguer)), reservoir.0 <= t.reservoir * RESERVE),
+                };
+                let veut_voler = !attend && partirait && !a_sec;
                 if !veut_voler && !attend && !attend_les_tiles && o != OrdreVol::Debarquer {
+                    if partirait {
+                        refuses.write(VolRefuse { numero: a.numero, refus: RefusVol::Carburant });
+                    }
                     o = OrdreVol::Tenir;
                 }
                 au_sol(

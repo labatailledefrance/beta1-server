@@ -8,7 +8,9 @@ use bevy::prelude::*;
 use crate::commun;
 use crate::commun::joueur::{Joueur, en_ligne};
 use beta1_common::geo::{Pos, TileId, cap_octet};
-use beta1_common::protocol::{BATIMENT_INTACT, ClientMessage, Consigne, MeteoLocale, Obus, PhaseVol, ServerMessage};
+use beta1_common::protocol::{
+    BATIMENT_INTACT, ClientMessage, Consigne, MeteoLocale, Obus, Parole, PhaseVol, RaisonPerdu, ServerMessage,
+};
 use beta1_server::aeronefs::{Aeronef, Vol};
 use beta1_server::app::{self, Monde, Tick, secondes};
 use beta1_server::catalogue::Catalogue;
@@ -132,6 +134,30 @@ fn un_joueur_voit_le_monde_en_differences() {
     assert_eq!(j.unites.iter().map(|u| u.numero).collect::<Vec<_>>(), fusiliers);
     assert!(j.unites.iter().all(|u| u.pos.distance(but) < 60.0 && u.sante.is_some()));
     assert_eq!(j.aeronefs[0].passagers, 0);
+}
+
+/// Ce qu'il dit revient à tous, lui compris, dans l'ordre et à sa place (H-03) ; au-delà de la rafale, il l'apprend.
+#[test]
+fn un_joueur_parle_a_tous() {
+    let m = Monde::new(commun::avec_scenario("essai-joueur", SCENARIO), Some(commun::ouvrir(&[&[T, EST]])), "officiel");
+    let ici = Pos { tile: T, local: [10.0, 20.0] };
+    let (mut a, mut j) = en_ligne(m.unwrap(), ici);
+    for k in 0..12 {
+        let (auteur, lieu) = ("Marin".to_owned(), (k == 0).then_some(ici));
+        j.envoyer(&ClientMessage::Parler { auteur, texte: k.to_string(), lieu });
+    }
+    let dites = |j: &Joueur| -> Vec<Parole> {
+        let paroles = |m: &ServerMessage| match m {
+            ServerMessage::Paroles { paroles } => paroles.clone(),
+            _ => Vec::new(),
+        };
+        j.recus.iter().flat_map(paroles).collect()
+    };
+    jusqu_a(&mut a, &mut j, "la rafale", |j| dites(j).len() >= 6);
+    let d = dites(&j);
+    assert_eq!(d.iter().take(6).map(|p| p.texte.as_str()).collect::<Vec<_>>(), ["0", "1", "2", "3", "4", "5"]);
+    assert!(d[0].auteur == "Marin" && d[0].lieu.is_some_and(|p| p.distance(ici) < 1.0) && d[1].lieu.is_none());
+    assert!(j.recus.iter().any(|m| matches!(m, ServerMessage::OrdrePerdu { raison: RaisonPerdu::Debit })));
 }
 
 /// Un village et, à l'est, deux tiles de lande ; quatre fusiliers près d'une maison, un mortier.

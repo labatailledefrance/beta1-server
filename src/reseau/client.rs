@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::net::TcpStream;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use bevy::log::debug;
@@ -9,7 +10,8 @@ use tungstenite::{Bytes, Message};
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    ActionVue, ActivesVues, CargaisonVue, ClientMessage, DepotVue, PassagerVue, ServerMessage, VoteVue, ZoneActive,
+    ActionVue, ActivesVues, CargaisonVue, ClientMessage, DepotVue, PassagerVue, RaisonPerdu, ServerMessage, VoteVue,
+    ZoneActive,
 };
 
 use super::budgets::{Reste, budgets};
@@ -79,6 +81,8 @@ pub(super) struct Client {
     passagers: BTreeMap<u32, Vec<PassagerVue>>,
     /// Version des alertes envoyées.
     alertes: Option<u64>,
+    /// Numéro de la prochaine parole à lui envoyer.
+    paroles: u32,
     /// Actions et zones actives envoyées.
     actions: (Vec<ActionVue>, Vec<ZoneActive>),
     /// Votes (version, nombre), dissuasion, poches de survivants, garnisons et électricité (versions) envoyés ;
@@ -92,6 +96,7 @@ pub(super) struct Client {
     traversees: u64,
     cales: u64,
     installations: u64,
+    pistes: u64,
     epaves: u64,
     consignes_tir: u64,
     /// Météo et prévisions.
@@ -130,6 +135,7 @@ impl Client {
             cargaisons: BTreeMap::new(),
             passagers: BTreeMap::new(),
             alertes: None,
+            paroles: 0,
             actions: (Vec::new(), Vec::new()),
             votes: Some((0, 0)),
             dissuasion: Some(0),
@@ -140,6 +146,7 @@ impl Client {
             traversees: 0,
             cales: 0,
             installations: 0,
+            pistes: 0,
             epaves: 0,
             consignes_tir: 0,
             meteo: SuiviMeteo::default(),
@@ -188,6 +195,14 @@ impl Client {
                 attendue();
                 shared.recevoir_requete(quota, requete(Requete::Voter { vote, pour }))
             }
+            Ok(ClientMessage::Parler { auteur, texte, lieu }) => {
+                if quota.parole() {
+                    shared.paroles.dire(shared.tick.load(Ordering::Relaxed), auteur, texte, lieu);
+                    Ok(())
+                } else {
+                    Err(RaisonPerdu::Debit)
+                }
+            }
             Ok(ClientMessage::Hello { .. }) | Err(_) => return false,
         };
         // Dit au joueur (H-02), sans le noyer : une fois par seconde au plus.
@@ -221,7 +236,7 @@ impl Client {
         let part = liaison::part(self.liaison.niveau(), inst.tick);
         let encoder =
             |messages: Vec<ServerMessage>| messages.iter().map(|m| Bytes::from(m.encode())).collect::<Vec<_>>();
-        let urgents = encoder(self.urgent(inst));
+        let urgents = encoder(self.urgent(inst, shared));
         let mut autres = encoder(if part.proche { self.proche(inst, vue.0) } else { Vec::new() });
         if part.lointain {
             autres.extend(encoder(self.lointain(inst, vue.0, shared)));
@@ -237,9 +252,10 @@ impl Client {
         urgents.into_iter().chain(zombies).chain(autres).collect()
     }
 
-    /// Ce qui part toujours, et d'abord : votes, alertes, dissuasion, explosions nucléaires.
-    fn urgent(&mut self, inst: &Instantane) -> Vec<ServerMessage> {
-        let mut messages = vec![self.votes(inst), alertes_vues(inst, &mut self.alertes)];
+    /// Ce qui part toujours, et d'abord : votes, alertes, paroles, dissuasion, explosions nucléaires.
+    fn urgent(&mut self, inst: &Instantane, shared: &Shared) -> Vec<ServerMessage> {
+        let paroles = shared.paroles.nouvelles(&mut self.paroles);
+        let mut messages = vec![self.votes(inst), alertes_vues(inst, &mut self.alertes), paroles];
         if self.dissuasion != Some(inst.dissuasion.0) {
             messages.push(Some(ServerMessage::Dissuasion(inst.dissuasion.1.clone())));
             self.dissuasion = Some(inst.dissuasion.0);
@@ -318,6 +334,10 @@ impl Client {
             let (tick, installations) = (inst.tick, inst.installations.1.clone());
             messages.push(Some(ServerMessage::Installations { tick, installations }));
             self.installations = inst.installations.0;
+        }
+        if self.pistes != inst.pistes.0 {
+            messages.push(Some(ServerMessage::Pistes { pistes: inst.pistes.1.clone() }));
+            self.pistes = inst.pistes.0;
         }
         if self.epaves != inst.epaves.0 {
             messages.push(Some(ServerMessage::Epaves { epaves: inst.epaves.1.clone() }));
