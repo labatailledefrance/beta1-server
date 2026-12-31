@@ -27,11 +27,13 @@ use super::serrer::Terrain;
 use super::{Cible, Membres, OrdreRecu, Organigramme};
 use crate::aeronefs::Aeronef;
 use crate::aeronefs::passages::Passages;
-use crate::app::{Tick, secondes};
+use crate::app::{Tick, a_son_tour, secondes};
 use crate::unites::{Mobile, OrdreJoueur, Unite};
 
 /// Période du suivi des parcours.
 const PERIODE: u64 = secondes(1);
+/// Son tour dans la seconde ([`a_son_tour`]).
+const DECALAGE: u64 = 6;
 /// Attente au plus des derniers à chaque point, depuis l'arrivée du premier.
 pub const ATTENTE: u64 = secondes(60);
 
@@ -110,7 +112,7 @@ pub struct Releve;
 
 /// Condition de [`Releve`].
 pub(super) fn a_relever(tick: Res<Tick>, suivis: Res<ParcoursSuivis>) -> bool {
-    tick.0.is_multiple_of(PERIODE) && !suivis.0.is_empty()
+    a_son_tour(tick.0, PERIODE, DECALAGE) && !suivis.0.is_empty()
 }
 
 /// Suite du parcours de chaque unité et de chaque navire qui en suit un, montrée au client avec
@@ -261,13 +263,16 @@ pub(super) fn avancer(
     mut ordres: MessageWriter<OrdreJoueur>,
 ) {
     let arrivees: BTreeMap<u32, bool> = marches.read().map(|m| (m.numero, m.arrivee)).collect();
-    if !tick.0.is_multiple_of(PERIODE) || suivis.0.is_empty() {
+    if !a_son_tour(tick.0, PERIODE, DECALAGE) || suivis.0.is_empty() {
         return;
     }
     let (membres, positions) = constitues.effectifs(&unites);
     let troupes = Troupes { membres, positions, vehicules: sieges.vehicules().collect(), arrivees };
     let mut sortie = Sortie::new();
-    suivis.0.retain_mut(|s| s.avancer(tick.0, &mut organigramme, &troupes, &mut sortie));
+    // Marqués changés seulement s'ils changent : leur vue se refait alors ([`montrer`]).
+    let mut suite = suivis.clone();
+    suite.0.retain_mut(|s| s.avancer(tick.0, &mut organigramme, &troupes, &mut sortie));
+    suivis.set_if_neq(suite);
     ordres.write_batch(sortie.into_iter().map(|(unites, consigne)| OrdreJoueur { origine: 0, unites, consigne }));
 }
 

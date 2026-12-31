@@ -12,7 +12,9 @@
 //!   position à un point de son trajet au-delà de la gêne ; ses pas jusque-là
 //!   sont remplacés par le détour, roulé à sa vitesse hors route ;
 //! - faute de détour (route barrée, but occupé), il freine et s'arrête à
-//!   [`DEVANT`] m de la gêne, puis réessaie toutes les [`REESSAI`] ticks.
+//!   [`DEVANT`] m de la gêne, puis réessaie tous les [`REESSAI_BARRE`] ticks : une
+//!   route barrée le reste souvent longtemps, et la recherche qui échoue est la plus
+//!   longue. La gêne partie, il repart aussitôt, sans détour à chercher.
 //!
 //! Un cratère gêne de la même façon, sur tout son rayon, les seuls véhicules à roues : les chenillés le
 //! traversent, les unités à pied aussi. Sur une chaussée revêtue, il ne compte pas : le réseau routier a
@@ -26,7 +28,7 @@
 //! Calcul dans le tick, en ordre de numéro d'unité, au plus [`MAX_DETOURS`] A\*
 //! par tick, de [`MAX_CASES`] cases chacun : le résultat ne dépend que de l'état.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 use bevy::prelude::*;
 
@@ -62,8 +64,10 @@ pub const DEVANT: f32 = 2.0;
 const ECHANTILLON: f32 = 1.0;
 /// Délai entre deux recherches de détour d'un même véhicule (ticks) : 1 s.
 pub const REESSAI: u64 = crate::app::secondes(1);
-/// Recherches de détour au plus par tick.
-pub const MAX_DETOURS: usize = 8;
+/// Le même délai après une recherche qui n'a rien trouvé : 5 s.
+pub const REESSAI_BARRE: u64 = crate::app::secondes(5);
+/// Recherches de détour au plus par tick ; les véhicules suivants cherchent aux ticks d'après.
+pub const MAX_DETOURS: usize = 4;
 /// Cases ouvertes au plus par une recherche de détour.
 pub const MAX_CASES: usize = 6_000;
 /// Côté des cellules de l'index des obstacles (m).
@@ -265,7 +269,7 @@ pub fn eviter(
         let mut frein = ((s0 - g.longueur / 2.0 - DEVANT) / FREINAGE).clamp(0.0, 1.0);
         if tick.0 >= trajet.detour_apres && detours < MAX_DETOURS {
             detours += 1;
-            trajet.detour_apres = tick.0 + REESSAI;
+            trajet.detour_apres = tick.0 + REESSAI_BARRE;
             // Fin de la gêne : début d'une portion libre assez longue pour s'y remettre,
             // ou libre jusqu'au bout du trajet.
             let besoin = g.longueur + 2.0 * DEVANT;
@@ -287,9 +291,8 @@ pub fn eviter(
                 let jonction = m.pos.offset(point_a(&points, s_jonction));
                 let base = grille
                     .get_or_insert_with(|| Grille::active(&actives, |e| tiles.get(e).ok().map(|t| t.terrain.clone())));
-                let mut gr = base.clone();
-                gr.bloquer(cases_bloquees(m.pos, &genes));
-                let detour = gr
+                let detour = base
+                    .bloquee(&cases_bloquees(m.pos, &genes))
                     .chemin(m.pos, jonction, P_PIETON, MAX_CASES)
                     // Un détour qui fait le tour du pâté de maisons ne vaut pas mieux que l'attente.
                     .filter(|d| longueur(m.pos, d) <= 3.0 * s_jonction + 30.0);
@@ -308,6 +311,7 @@ pub fn eviter(
                             .map(|(_, p)| *p),
                     );
                     trajet.pas = pas;
+                    trajet.detour_apres = tick.0 + REESSAI;
                     // Le détour part d'où il est : c'est son nouvel axe.
                     (trajet.ecart, trajet.serre) = (0.0, 0.0);
                     trajet.version = trajet.version.wrapping_add(1);
@@ -358,8 +362,8 @@ fn longueur(de: Pos, ligne: &[Pos]) -> f32 {
 
 /// Cases globales dont le centre est dans une gêne élargie de [`MARGE_DETOUR`] ;
 /// la case du véhicule reste libre.
-fn cases_bloquees(origine: Pos, genes: &[Gene]) -> BTreeSet<[i32; 2]> {
-    let mut cases = BTreeSet::new();
+fn cases_bloquees(origine: Pos, genes: &[Gene]) -> Vec<[i32; 2]> {
+    let (sienne, mut cases) = (case_globale(origine), Vec::new());
     for x in genes {
         let r = x.rayon + MARGE_DETOUR + CASE;
         let (bas, haut) = (
@@ -368,13 +372,12 @@ fn cases_bloquees(origine: Pos, genes: &[Gene]) -> BTreeSet<[i32; 2]> {
         );
         for j in bas[1]..=haut[1] {
             for i in bas[0]..=haut[0] {
-                if x.contient(origine.vector_to(centre([i, j])), MARGE_DETOUR) {
-                    cases.insert([i, j]);
+                if [i, j] != sienne && x.contient(origine.vector_to(centre([i, j])), MARGE_DETOUR) {
+                    cases.push([i, j]);
                 }
             }
         }
     }
-    cases.remove(&case_globale(origine));
     cases
 }
 

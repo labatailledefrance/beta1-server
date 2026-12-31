@@ -5,11 +5,11 @@
 //! pas des tiles actives. Coûts entiers : 10 en ligne droite, 14 en diagonale,
 //! cinq fois plus dans l'eau (gué) ; résultat lissé en lignes droites.
 //! Des cases peuvent être bloquées en plus du terrain (véhicules arrêtés, pour
-//! un détour : [`Grille::bloquer`]).
+//! un détour : [`Grille::bloquee`]).
 
 use std::cell::Cell;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::collections::{BTreeMap, BinaryHeap};
 use std::sync::Arc;
 
 use bevy::prelude::Entity;
@@ -95,8 +95,7 @@ impl<'a> Etiquettes<'a> {
             Some(b) => self.blocs[b].terrain,
             None => self.grille.tiles.get(&t)?,
         };
-        let bloquee = !self.grille.bloquees.is_empty() && self.grille.bloquees.contains(&c);
-        Some(if bloquee { 0 } else { terrain.passage[k] })
+        Some(if self.grille.bloquees.contient(c) { 0 } else { terrain.passage[k] })
     }
 
     /// Note un coût et un sens sur la case ; sans effet hors des tiles.
@@ -141,18 +140,56 @@ pub fn centre(c: [i32; 2]) -> Pos {
     Pos { tile, local: [l(c[0]), l(c[1])] }
 }
 
+/// Des cases globales, un bit chacune dans le rectangle qui les contient toutes : une recherche de chemin le lit huit
+/// fois par case ouverte.
+#[derive(Clone, Default)]
+struct Masque {
+    /// Case du coin sud-ouest.
+    coin: [i32; 2],
+    /// Largeur et hauteur (cases) ; nulles s'il est vide.
+    cotes: [i32; 2],
+    bits: Vec<u64>,
+}
+
+impl Masque {
+    fn new(cases: &[[i32; 2]]) -> Masque {
+        let Some(&premiere) = cases.first() else { return Masque::default() };
+        let (mut coin, mut haut) = (premiere, premiere);
+        for c in cases {
+            (coin, haut) = ([0, 1].map(|x| coin[x].min(c[x])), [0, 1].map(|x| haut[x].max(c[x])));
+        }
+        let cotes = [0, 1].map(|x| haut[x] - coin[x] + 1);
+        let mut masque = Masque { coin, cotes, bits: vec![0; (cotes[0] as usize * cotes[1] as usize).div_ceil(64)] };
+        for k in cases.iter().filter_map(|&c| masque.rang(c)).collect::<Vec<_>>() {
+            masque.bits[k / 64] |= 1 << (k % 64);
+        }
+        masque
+    }
+
+    /// Rang d'une case dans le rectangle ; `None` en dehors.
+    fn rang(&self, c: [i32; 2]) -> Option<usize> {
+        let [i, j] = [0, 1].map(|x| c[x] - self.coin[x]);
+        let dedans = (0..self.cotes[0]).contains(&i) && (0..self.cotes[1]).contains(&j);
+        dedans.then(|| j as usize * self.cotes[0] as usize + i as usize)
+    }
+
+    fn contient(&self, c: [i32; 2]) -> bool {
+        self.rang(c).is_some_and(|k| self.bits[k / 64] >> (k % 64) & 1 != 0)
+    }
+}
+
 /// Terrains des tiles actives, instantané partagé avec les tâches de fond.
 #[derive(Clone, Default)]
 pub struct Grille {
     tiles: BTreeMap<TileId, Arc<Terrain>>,
     /// Cases globales infranchissables en plus du terrain.
-    bloquees: BTreeSet<[i32; 2]>,
+    bloquees: Masque,
 }
 
 impl Grille {
     /// Grille de ces terrains.
     pub fn new(tiles: BTreeMap<TileId, Arc<Terrain>>) -> Grille {
-        Grille { tiles, bloquees: BTreeSet::new() }
+        Grille { tiles, bloquees: Masque::default() }
     }
 
     /// Grille des tiles actives ; `terrain` : celui de la tile que porte une entité.
@@ -168,9 +205,9 @@ impl Grille {
         self
     }
 
-    /// Rend ces cases globales infranchissables (aucun bit de passage).
-    pub fn bloquer(&mut self, cases: impl IntoIterator<Item = [i32; 2]>) {
-        self.bloquees.extend(cases);
+    /// La même, où ces cases globales, et elles seules, sont infranchissables en plus du terrain (aucun bit de passage).
+    pub fn bloquee(&self, cases: &[[i32; 2]]) -> Grille {
+        Grille { tiles: self.tiles.clone(), bloquees: Masque::new(cases) }
     }
 
     /// Terrains, par tile.
@@ -180,7 +217,7 @@ impl Grille {
 
     /// Passage de la case globale (bits `P_*`) ; 0 hors des tiles.
     pub fn passage(&self, c: [i32; 2]) -> u8 {
-        if !self.bloquees.is_empty() && self.bloquees.contains(&c) {
+        if self.bloquees.contient(c) {
             return 0;
         }
         let t = TileId { ix: c[0].div_euclid(G), iy: c[1].div_euclid(G) };
@@ -592,6 +629,26 @@ mod tests {
         }
         // Hors de la tile : rien.
         assert!(g.chemin(a, Pos { tile: TileId { ix: 147, iy: 6837 }, local: [0.0; 2] }, P_PIETON, 600_000).is_none());
+    }
+
+    #[test]
+    fn des_cases_bloquees_se_contournent() {
+        let (g, t) = (grille(), TileId { ix: 146, iy: 6837 });
+        let (a, b) = (Pos { tile: t, local: [-400.0, 1.0] }, Pos { tile: t, local: [-300.0, 1.0] });
+        assert_eq!(g.chemin(a, b, P_PIETON, 6000), Some(vec![b]));
+        // Un barrage en travers, de 40 m de haut, et une case à part.
+        let [i, j] = case_globale(Pos { tile: t, local: [-350.0, 1.0] });
+        let mut barrage: Vec<[i32; 2]> = (-10..10).map(|k| [i, j + k]).collect();
+        barrage.push([i + 7, j - 3]);
+        let bloquee = g.bloquee(&barrage);
+        for (di, dj) in (-12..12).flat_map(|di| (-12..12).map(move |dj| (di, dj))) {
+            let c = [i + di, j + dj];
+            let attendu = if barrage.contains(&c) { 0 } else { g.passage(c) };
+            assert_eq!(bloquee.passage(c), attendu, "{di}, {dj}");
+        }
+        let detour = bloquee.chemin(a, b, P_PIETON, 6000).unwrap();
+        assert!(detour.len() > 1 && detour.iter().any(|p| p.local[1].abs() > 18.0), "{detour:?}");
+        assert_eq!(bloquee.bloquee(&[]).chemin(a, b, P_PIETON, 6000), Some(vec![b]), "les précédentes sont oubliées");
     }
 
     #[test]

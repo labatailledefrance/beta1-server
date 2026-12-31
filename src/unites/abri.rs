@@ -12,7 +12,7 @@ use beta1_common::protocol::Consigne;
 use super::combat::Feu;
 use super::trajet::Trajet;
 use super::{Dedans, Mobile, Mordue, Ordre, Postee, Unite, en_place};
-use crate::app::Tick;
+use crate::app::{Tick, a_son_tour, secondes};
 use crate::batiments::{self, Degats, FeuxBatiments};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::commandement::{Cible, OrdreRecu, Organigramme};
@@ -22,9 +22,11 @@ use crate::zombies::batiments::ZombiesDedans;
 use crate::zombies::{Etat, Zombies};
 
 /// Période du réflexe (ticks) : 1 s.
-const PERIODE: u64 = crate::app::secondes(1);
+const PERIODE: u64 = secondes(1);
+/// Son tour dans la seconde ([`a_son_tour`]).
+const DECALAGE: u64 = 12;
 /// Un groupe est au combat s'il a tiré, ou été mordu, depuis moins que cela (ticks) : 10 s.
-const COMBAT_RECENT: u64 = crate::app::secondes(10);
+const COMBAT_RECENT: u64 = secondes(10);
 
 /// Un groupe à pied, au tick du réflexe.
 #[derive(Default)]
@@ -72,7 +74,7 @@ pub(super) fn abriter(
     occupants: Query<&Dedans>,
     mut ordres: MessageWriter<OrdreRecu>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, DECALAGE) {
         return;
     }
     let mut occupes: BTreeMap<(TileId, u64), u32> = BTreeMap::new();

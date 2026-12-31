@@ -27,7 +27,7 @@ use beta1_common::protocol::Consigne;
 
 use super::colonne::Carre;
 use super::{ABord, Attelages, AuSol, Mobile, Ordre, OrdreJoueur, Trajet, Unite, trajet_fini};
-use crate::app::{Tick, secondes, ticks_de};
+use crate::app::{Tick, a_son_tour, secondes, ticks_de};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::commandement::Organigramme;
 use crate::commandement::parcours::ParcoursSuivis;
@@ -36,6 +36,8 @@ use crate::vehicules::{Avaries, Carburant, Passagers, a_l_arret};
 
 /// Période de la marche motorisée (ticks) : 1 s.
 const PERIODE: u64 = secondes(1);
+/// Son tour dans la seconde ([`a_son_tour`]).
+const DECALAGE: u64 = 9;
 /// Arrêté depuis ce temps près de son but, un véhicule n'ira pas plus loin : il est derrière sa colonne. Plus court, il attend
 /// son itinéraire.
 const ARRET: u64 = secondes(5);
@@ -357,7 +359,9 @@ pub(super) fn mener(
     mut motorises: ResMut<Motorises>,
     mut ordres: MessageWriter<OrdreJoueur>,
 ) {
-    let Some(regles) = monde.catalogue.marche().copied().filter(|_| tick.0.is_multiple_of(PERIODE)) else { return };
+    let Some(regles) = monde.catalogue.marche().copied().filter(|_| a_son_tour(tick.0, PERIODE, DECALAGE)) else {
+        return;
+    };
     if motorises.renonces.values().any(|t| *t <= tick.0) {
         motorises.renonces.retain(|_, t| *t > tick.0);
     }

@@ -114,6 +114,13 @@ pub const fn secondes(n: u64) -> u64 {
     n * TICKS_PER_SECOND as u64
 }
 
+/// C'est le tour, au tick `tick`, d'un travail fait tous les `periode` ticks, `decalage` ticks après ceux qui se font à la
+/// seconde ronde. Les travaux lourds qui n'attendent rien les uns des autres se décalent ainsi, chacun à son tick : tous
+/// au même, ils le faisaient durer deux fois son budget, chaque seconde.
+pub const fn a_son_tour(tick: u64, periode: u64, decalage: u64) -> bool {
+    tick % periode == decalage % periode
+}
+
 /// Ticks de `num`/`den` seconde (`fraction(1, 2)` : une demi-seconde).
 pub const fn fraction(num: u64, den: u64) -> u64 {
     num * TICKS_PER_SECOND as u64 / den

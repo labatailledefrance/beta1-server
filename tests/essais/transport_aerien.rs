@@ -249,6 +249,22 @@ fn les_passagers_sautent_le_long_de_l_axe_et_reprennent_pied() {
 }
 
 #[test]
+fn par_grand_vent_ils_touchent_terre_sur_l_axe() {
+    let mut a = monde_de(catalogue(""), 1);
+    // 12 m/s vers le nord-est : 850 m de dérive en cinquante secondes.
+    commun::meteo(&mut a, MeteoLocale { vent: [24, 24], ..MeteoLocale::CALME });
+    let (_, groupe) = part_larguer(&mut a);
+    jusqu_a(&mut a, 40_000, "l'avion vide", |a| aeronef(a, "a400m").3.nombre() == 0);
+    jusqu_a(&mut a, 1200, "tous au sol", |a| groupe.iter().all(|&n| position(a, n).is_some()));
+    let (de, fin) = axe();
+    for &n in &groupe {
+        let v = de.vector_to(position(&mut a, n).unwrap());
+        let sur_l_axe = (-100.0..de.distance(fin) + 100.0).contains(&v[0]) && v[1].abs() < 200.0;
+        assert!(sur_l_axe, "{n} au sol à {v:?} du début de l'axe");
+    }
+}
+
+#[test]
 fn personne_ne_saute_sous_des_nuages_trop_bas() {
     let mut a = monde_de(catalogue(""), 1);
     // À 200 m du sol.

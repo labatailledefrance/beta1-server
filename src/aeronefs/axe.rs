@@ -4,6 +4,8 @@
 //! L'avion rejoint un point d'entrée en amont ([`Trace`]), prend l'axe aligné dessus, et largue ce
 //! qu'il porte ([`Largue`]) point par point. Des bombes se répartissent de bout en bout de l'axe ;
 //! l'eau s'y pose en traînée continue, et la passe suivante reprend où finit celle-ci ([`Frappe`]).
+//! Ce qui descend sous voile dérive avec le vent : l'avion suit l'axe décalé d'autant, contre le
+//! vent ([`Largue::derive`]), et c'est au sol que l'axe de l'ordre est tenu.
 
 use std::collections::BTreeSet;
 
@@ -17,7 +19,7 @@ use super::saut::Sauteurs;
 use super::{Aeronef, OrdreVol, Vol};
 use crate::catalogue::{Catalogue, IdBombe, LargageFret, TypeAeronef, TypeBombe};
 use crate::frappes::Largage;
-use crate::largages::PlateformeLarguee;
+use crate::largages::{PlateformeLarguee, derive};
 use crate::logistique::{Cargaison, VIDE, plateformes};
 use crate::tiles::{TilesActives, autour};
 
@@ -170,6 +172,15 @@ impl<'a> Largue<'a> {
             _ => None,
         }
     }
+    /// Dérive au sol de ce qui part de sa hauteur de largage par le vent `vent` (m/s) ; aucune pour une bombe.
+    pub(super) fn derive(&self, vent: [f32; 2]) -> [f32; 2] {
+        match *self {
+            Largue::Fret(LargageFret { hauteur, descente, .. }) | Largue::Saut(Saut { hauteur, descente, .. }) => {
+                derive(vent, hauteur, descente)
+            }
+            Largue::Bombe(_) => [0.0; 2],
+        }
+    }
     /// Distance au point visé où il largue (m).
     fn portee(&self) -> f32 {
         match self {
@@ -263,15 +274,17 @@ impl Trace {
 }
 
 /// Où va, à quelle vitesse et à quelle hauteur un avion qui largue `l` le long de l'axe `de`-`a`,
-/// avec `total` largages à bord ; vide et capable d'écoper, il va à son plan d'eau.
+/// avec `total` largages à bord, qui dérivent de `derive` ; vide et capable d'écoper, il va à son plan d'eau.
 pub(super) fn piloter(
     frappe: &mut Option<Frappe>,
-    l: Option<Largue>,
+    (l, derive): (Option<Largue>, [f32; 2]),
     [de, a]: [Pos; 2],
     total: u16,
     v: &Vol,
     t: &TypeAeronef,
 ) -> (Pos, f32, f32) {
+    // C'est le point de chute qui suit l'axe, pas l'avion.
+    let v = &Vol { pos: v.pos.offset(derive), ..*v };
     let mut fr = frappe.filter(|x| x.de == de && x.a == a).unwrap_or_else(|| Frappe::new(de, a, v.pos, total, l));
     let croisiere = (de, t.vitesse, t.hauteur_croisiere);
     let (Some(l), Some(f)) = (l, &t.voilure_fixe) else { return croisiere };
@@ -310,7 +323,8 @@ pub(super) fn piloter(
         (cible, vitesse, hauteur)
     };
     *frappe = Some(fr);
-    voulu
+    let (cible, vitesse, hauteur) = voulu;
+    (cible.offset(derive.map(|x| -x)), vitesse, hauteur)
 }
 
 impl PlanDEau {
@@ -323,13 +337,14 @@ impl PlanDEau {
     }
 }
 
-/// L'avion est-il à l'aplomb du prochain point où larguer, sur un axe où ils sont tous les `intervalle` mètres ? Trop loin
-/// de l'axe, mal aligné ou point dépassé, il le manque et refera un passage.
-pub(super) fn a_l_aplomb(v: &Vol, fr: &Frappe, intervalle: f32) -> bool {
+/// Ce qui partirait de l'avion, et dériverait de `derive`, tomberait-il sur le prochain point où larguer, sur un axe où
+/// ils sont tous les `intervalle` mètres ? Trop loin de l'axe, mal aligné ou point dépassé, il le manque et refera un
+/// passage.
+pub(super) fn a_l_aplomb((v, derive): (&Vol, [f32; 2]), fr: &Frappe, intervalle: f32) -> bool {
     if fr.larguees >= fr.total {
         return false;
     }
-    let rel = fr.vise(fr.larguees).vector_to(v.pos);
+    let rel = fr.vise(fr.larguees).vector_to(v.pos.offset(derive));
     let passe = scalaire(rel, fr.axe);
     let ecart = (rel[0] * fr.axe[1] - rel[1] * fr.axe[0]).abs();
     let aligne = scalaire([v.cap.cos(), v.cap.sin()], fr.axe) >= ALIGNE_LARGAGE;
@@ -342,14 +357,14 @@ pub(super) fn a_l_aplomb(v: &Vol, fr: &Frappe, intervalle: f32) -> bool {
 pub(super) fn larguer_fret(
     numero: u32,
     catalogue: &Catalogue,
-    v: &Vol,
+    (v, derive): (&Vol, [f32; 2]),
     fr: &mut Frappe,
     l: LargageFret,
     c: &Cargaison,
     sorties: &mut MessageWriter<PlateformeLarguee>,
 ) {
     let mut reste: Option<Cargaison> = None;
-    while a_l_aplomb(v, fr, l.intervalle) {
+    while a_l_aplomb((v, derive), fr, l.intervalle) {
         let c = reste.get_or_insert_with(|| c.clone());
         let Some(&(r, q)) = c.stock.lots.iter().find(|(_, q)| *q > VIDE) else {
             fr.larguees = fr.total;
