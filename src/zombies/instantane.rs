@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
-use beta1_common::codec::Reader;
+use beta1_common::codec::{Reader, Writer};
 use beta1_common::geo::TileId;
 
 use super::champs::{Champs, ChampsSauves};
@@ -14,13 +14,16 @@ use super::migration::Appels;
 use super::rangees::Rangees;
 use super::{Peuplement, ProchainZombie, Stocks, Zombie, Zombies, batiments::ZombiesDedans};
 use crate::etat::format::{Sauver, sauver_newtype, sauver_struct};
-use crate::etat::{Inscrire, Rang, Section, lire, reprendre_ressource};
+use crate::etat::{Inscrire, Morceaux, Rang, Section, lire, reprendre_ressource};
 use crate::routes::grille::Grille;
 use crate::tiles::{TileActive, TilesActives};
 
 sauver_newtype!(ProchainZombie, Abattus, Appels, Bruits, ZombiesDedans);
 sauver_struct!(Pertes { souffle, brules, enflammes });
 sauver_struct!(Bruit { de, portee, tick, derive });
+
+/// Taille moyenne d'un zombie écrit (octets), pour répartir les tiles entre les threads.
+const OCTETS_PAR_ZOMBIE: usize = 64;
 
 /// Zombies d'une tile active : ceux en place, ceux sans place, et le peuplement en cours.
 type DeTile = (Vec<Zombie>, u32, Option<Peuplement>);
@@ -54,15 +57,15 @@ pub fn inscrire(app: &mut App) {
 fn relever(actives: Res<TilesActives>, zombies: Query<&Zombies>) -> Section {
     let v: Vec<(&TileId, &Zombies)> =
         actives.0.iter().filter_map(|(t, &e)| zombies.get(e).ok().map(|z| (t, z))).collect();
-    Section::ecrite(|w| {
-        w.varint(v.len() as u64);
-        for (t, z) in v {
-            t.ecrire(w);
-            z.liste.ecrire(w);
-            z.sans_place.ecrire(w);
-            z.peuplement.ecrire(w);
-        }
-    })
+    let ecrire = |(t, z): &(&TileId, &Zombies), w: &mut Writer| {
+        t.ecrire(w);
+        z.liste.ecrire(w);
+        z.sans_place.ecrire(w);
+        z.peuplement.ecrire(w);
+    };
+    let mut m = Morceaux::default();
+    m.liste(v.into_iter(), |(_, z)| z.liste.len() * OCTETS_PAR_ZOMBIE, ecrire);
+    m.section()
 }
 
 fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String> {

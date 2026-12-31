@@ -7,10 +7,13 @@ use crate::commun;
 use beta1_server::app;
 use beta1_server::arret::{Arret, ArretPlugin};
 use beta1_server::etat::relever;
+use beta1_server::horaire;
 use beta1_server::sauvegarde::{self, SauvegardePlugin, decoder, encoder, entete_du_monde, instantanes};
 use beta1_server::unites::Unite;
 
 const T: TileId = TileId { ix: 145, iy: 6838 };
+/// Le tour de l'instantané dans sa période.
+const TOUR: u64 = horaire::INSTANTANE;
 
 #[test]
 fn a_l_arret_un_dernier_instantane() {
@@ -48,8 +51,8 @@ fn instantanes_ecrits_relus_et_tries() {
     let mut a = app::app(m, 2, false);
     a.add_plugins(SauvegardePlugin { dossier: Some(d.clone()), periode: 50, gardes: sauvegarde::GARDES });
     app::verifier(&mut a).unwrap();
-    // Deux instantanés aux ticks 50 et 100 ; on garde le hash d'état de chacun.
-    app::avancer_de(&mut a, 50);
+    // Deux instantanés, à leur tour après les ticks 50 et 100 ; on garde le hash d'état de chacun.
+    app::avancer_de(&mut a, 50 + TOUR);
     let h50 = commun::hash(&a);
     app::avancer_de(&mut a, 50);
     let h100 = commun::hash(&a);
@@ -62,10 +65,10 @@ fn instantanes_ecrits_relus_et_tries() {
     };
     attendre(2);
     let liste = instantanes(&d);
-    assert!(liste[0].ends_with(sauvegarde::nom(100)), "{liste:?}");
+    assert!(liste[0].ends_with(sauvegarde::nom(100 + TOUR)), "{liste:?}");
     let attendu = entete_du_monde(a.world());
     let (e, etat) = decoder(&std::fs::read(&liste[0]).unwrap()).unwrap();
-    assert_eq!((e.tick, e.hash), (100, h100));
+    assert_eq!((e.tick, e.hash), (100 + TOUR, h100));
     assert_eq!(e.reprendre_dans(&attendu), Ok(()));
     let unites: Vec<Unite> = etat.valeur("unites").unwrap();
     assert!(!unites.is_empty(), "le groupe du scénario est dans l'instantané");
@@ -77,7 +80,7 @@ fn instantanes_ecrits_relus_et_tries() {
     // Au-delà de GARDES, les plus anciens disparaissent.
     app::avancer_de(&mut a, 50 * sauvegarde::GARDES as u64);
     let debut = std::time::Instant::now();
-    let dernier = sauvegarde::nom(100 + 50 * sauvegarde::GARDES as u64);
+    let dernier = sauvegarde::nom(100 + TOUR + 50 * sauvegarde::GARDES as u64);
     while !(instantanes(&d)[0].ends_with(&dernier) && instantanes(&d).len() == sauvegarde::GARDES) {
         assert!(debut.elapsed().as_secs() < 20);
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -90,7 +93,7 @@ fn instantanes_ecrits_relus_et_tries() {
     // Un autre affichage ou un autre exécutable ne change pas le monde : repris (H-01).
     let autre = sauvegarde::Entete { affichage: [7; 32], serveur: "0.0.0".into(), ..attendu.clone() };
     assert_eq!(e.reprendre_dans(&autre), Ok(()));
-    assert_eq!(sauvegarde::partie_gardee(&d, &autre), Ok(Some(100 + 50 * sauvegarde::GARDES as u64)));
+    assert_eq!(sauvegarde::partie_gardee(&d, &autre), Ok(Some(100 + TOUR + 50 * sauvegarde::GARDES as u64)));
     let autre = sauvegarde::Entete { publication: "x".into(), ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("tiles"));
     let autre = sauvegarde::Entete { scenario: "essai".into(), ..attendu.clone() };
@@ -224,7 +227,7 @@ fn reprise_exacte() {
         unites,
         consigne: Consigne::Rejoindre { but: depart.offset([40.0, 0.0]) },
     });
-    app::avancer_de(&mut a, periode - 90);
+    app::avancer_de(&mut a, periode + TOUR - 90);
     let en_calcul = a.world().resource::<beta1_server::unites::Planifications>().en_cours();
     assert!(!en_calcul.is_empty(), "des itinéraires en calcul au tick de l'instantané");
     let debut = std::time::Instant::now();
@@ -233,7 +236,7 @@ fn reprise_exacte() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let (entete, etat) = decoder(&std::fs::read(&instantanes(&d)[0]).unwrap()).unwrap();
-    assert_eq!(entete.tick, periode);
+    assert_eq!(entete.tick, periode + TOUR);
     // Reprise dans une autre App, du même catalogue et des mêmes tiles.
     let mut m = app::Monde::new(commun::brest(), Some(p), "officiel").unwrap();
     m.reprise = Some(std::sync::Arc::new(Reprise { entete, etat }));
@@ -255,7 +258,7 @@ fn reprise_exacte_en_combat_a_brest() {
     let mut a = app::app(m, 1, false);
     a.add_plugins(SauvegardePlugin { dossier: Some(d.clone()), periode, gardes: sauvegarde::GARDES });
     app::verifier(&mut a).unwrap();
-    app::avancer_de(&mut a, periode);
+    app::avancer_de(&mut a, periode + TOUR);
     let debut = std::time::Instant::now();
     while instantanes(&d).is_empty() {
         assert!(debut.elapsed().as_secs() < 30, "instantané pas écrit");

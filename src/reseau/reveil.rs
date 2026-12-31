@@ -16,7 +16,7 @@ use super::etat::PERIODE_ETAT;
 /// Attente la plus courte d'un message du joueur : un état ou une réponse ne va pas tarder.
 const COURTE: Duration = Duration::from_millis(5);
 /// Part de la période des états passée à dormir, en pour cent ; le reste absorbe un tick plus court que le précédent.
-const SOMMEIL: u32 = 85;
+const SOMMEIL: u32 = 85; // analyse: autorise duree-en-ticks : une part, en pour cent
 /// Temps entre deux états quand le temps du jeu suit ; il en passe moins dans un essai accéléré, jamais plus à dormir.
 const NOMINALE: Duration = Duration::from_millis(1000 * PERIODE_ETAT / TICKS_PER_SECOND as u64);
 /// Une réponse que le joueur attend (l'accusé de son ordre) part dans ce délai, ou n'est plus attendue.

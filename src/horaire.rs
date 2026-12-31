@@ -6,7 +6,7 @@
 //! secondes garde le même rang : jamais deux travaux lourds au même tick.
 //!
 //! Le rang 0, la seconde ronde, est à tous ceux qui ne pèsent rien ou qui s'enchaînent d'un domaine à l'autre (énergie,
-//! production, incendies, alertes), aux densités envoyées aux joueurs et à l'instantané ; le 10 au second champ de
+//! production, incendies, alertes) et aux densités envoyées aux joueurs ; le 10 au second champ de
 //! poursuite des zombies. L'état part aux joueurs aux ticks pairs : une vue qu'il emporte a un rang pair.
 
 /// La vue contrôle : zombies et corps de chaque commune.
@@ -31,6 +31,8 @@ pub const RELEVE: u64 = 11;
 pub const ABRI: u64 = 12;
 /// Quais : escales, débarquements, rapatriements.
 pub const QUAIS: u64 = 13;
+/// Photographie de l'état pour l'instantané : le travail le plus long, à un tick où rien d'autre ne pèse.
+pub const INSTANTANE: u64 = 14;
 /// Tiles demandées autour des unités.
 pub const TILES: u64 = 15;
 /// Lieux qui ouvrent ou ferment.
@@ -60,6 +62,7 @@ mod tests {
             RELEVE,
             ABRI,
             QUAIS,
+            INSTANTANE,
             TILES,
             LIEUX,
             NOYADE,
