@@ -179,7 +179,7 @@ fn entrer(
         (zombie.etat, zombie.but, zombie.fin) = (Etat::Attire, d.source.de, fin);
         *prochain = prochain.wrapping_add(1);
         z.occupation[case] += 1;
-        z.liste.push(zombie);
+        z.ajouter(zombie);
         places += 1;
     }
     places

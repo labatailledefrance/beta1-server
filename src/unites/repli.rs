@@ -29,7 +29,7 @@ use crate::sante::Sante;
 use crate::tiles::terrain::a_pied;
 use crate::tiles::{TileActive, TilesActives};
 use crate::vehicules::{Avaries, Carburant, a_l_arret};
-use crate::zombies::{Etat, Zombies};
+use crate::zombies::Zombies;
 
 /// Période du réflexe (ticks) : 1 s.
 const PERIODE: u64 = secondes(1);
@@ -208,10 +208,7 @@ impl Hordes<'_, '_, '_> {
         let mut n = 0;
         for tile in tiles(p, rayon) {
             if !self.en_chasse.contains_key(&tile) {
-                let courent = |z: &Zombies| {
-                    let l = z.liste.iter().filter(|z| z.etat != Etat::Errance);
-                    l.map(|z| Pos { tile, local: z.local }).collect()
-                };
+                let courent = |z: &Zombies| z.en_quete().map(|z| Pos { tile, local: z.local }).collect();
                 let l = self.de(tile).map(courent).unwrap_or_default();
                 self.en_chasse.insert(tile, l);
             }

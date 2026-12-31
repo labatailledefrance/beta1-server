@@ -19,8 +19,8 @@ use crate::commandement::{Cible, OrdreRecu, Organigramme};
 use crate::horaire;
 use crate::tiles::{TileActive, TilesActives};
 use crate::vehicules::Passagers;
+use crate::zombies::Zombies;
 use crate::zombies::batiments::ZombiesDedans;
-use crate::zombies::{Etat, Zombies};
 
 /// Période du réflexe (ticks) : 1 s.
 const PERIODE: u64 = secondes(1);
@@ -93,8 +93,8 @@ pub(super) fn abriter(
         let en_chasse = tiles
             .iter()
             .filter_map(|x| actives.0.get(x).and_then(|&e| zombies.get(e).ok()).map(|z| (*x, z)))
-            .flat_map(|(tile, z)| z.liste.iter().map(move |z| (z.etat, Pos { tile, local: z.local })))
-            .filter(|(etat, p)| *etat != Etat::Errance && p.distance(chef) < abri.rayon_menace)
+            .flat_map(|(tile, z)| z.en_quete().map(move |z| Pos { tile, local: z.local }))
+            .filter(|p| p.distance(chef) < abri.rayon_menace)
             .count() as u32;
         let complet = effectif_complet(&catalogue, &organigramme, numero).saturating_sub(g.ailleurs);
         if !abri.decide(n, complet, en_chasse) {

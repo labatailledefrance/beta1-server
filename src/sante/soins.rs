@@ -15,6 +15,7 @@ use crate::constructions::Construction;
 use crate::emplois::{Embauche, Emplois};
 use crate::energie::Courant;
 use crate::navires::Navire;
+use crate::paquets::parcourir;
 use crate::unites::{ABord, Unite};
 
 /// Période à laquelle les hôpitaux cherchent des soignants (ticks).
@@ -134,8 +135,7 @@ impl Bord<'_, '_> {
     /// Les blessés graves et les opérés à bord, seuls à compter pour [`operations`] : numéro, porteur, blessure. Celui
     /// qu'un véhicule porte est à bord du navire qui porte ce véhicule.
     pub(super) fn blesses(&self) -> Vec<(u32, Endroit, Blessure)> {
-        let a_operer = |b: Blessure| matches!(b, Blessure::Grave { .. } | Blessure::Operee { .. });
-        let blesses: Vec<_> = self.personnes.iter().filter(|(.., s)| a_operer(s.blessure)).collect();
+        let blesses = parcourir(&self.personnes, |x| a_l_hopital(x.2.blessure).then_some(x));
         if blesses.is_empty() {
             return Vec::new();
         }
@@ -198,6 +198,11 @@ pub(super) fn hopitaux(
         }
     }
     v
+}
+
+/// Un blessé qui compte pour [`operations`] : à opérer, ou opéré, dans son lit.
+pub(super) fn a_l_hopital(b: Blessure) -> bool {
+    matches!(b, Blessure::Grave { .. } | Blessure::Operee { .. })
 }
 
 /// Opérations (A-18) : les blessés graves que prend un hôpital qui a un lit libre, ceux qui ont le moins de temps

@@ -214,7 +214,7 @@ pub struct Instruments {
     pub liaisons: Counter<u64>,
     /// Handshakes, attribut `issue` : `accepte`, `refuse`.
     pub connexions: Counter<u64>,
-    /// Départs de joueurs, attribut `raison` : `fermeture`, `protocole`, `retire`, `erreur`.
+    /// Départs de joueurs, attribut `raison` : `fermeture`, `coupure`, `lent`, `protocole`, `retire`, `erreur`.
     pub deconnexions: Counter<u64>,
     /// Requêtes HTTP, attribut `route` : `etat`, `catalogue`.
     pub http: Counter<u64>,

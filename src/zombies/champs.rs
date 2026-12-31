@@ -229,13 +229,13 @@ type But = ([i32; 2], Pos);
 /// puis des zombies.
 fn buts<'a>(tiles: impl Iterator<Item = &'a Zombies>, etat: Etat) -> BTreeMap<[i32; 2], Pos> {
     let mut releves: Vec<(&Zombies, Vec<But>)> =
-        tiles.filter(|z| !z.liste.is_empty()).map(|z| (z, Vec::new())).collect();
+        tiles.filter(|z| z.en_quete && !z.liste.is_empty()).map(|z| (z, Vec::new())).collect();
     en_parallele(
         &mut releves,
         SUR_PLACE,
         |(z, _)| z.liste.len(),
         |(z, siens)| {
-            for zombie in z.liste.iter().filter(|z| z.etat == etat) {
+            for zombie in z.en_quete().filter(|z| z.etat == etat) {
                 let carre = case_globale(zombie.but).map(|c| c.div_euclid(REGROUPEMENT));
                 // Une meute court vers la même proie : un but de suite par carré suffit.
                 if siens.last().is_none_or(|x| x.0 != carre) {

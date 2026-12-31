@@ -93,7 +93,7 @@ use crate::energie::Courant;
 use crate::etat::Inscrire;
 use crate::logistique::{Demande, Demandeur, Livraison, Service};
 use crate::meteo::{Ciel, Horloge, Meteo};
-use crate::paquets::relever;
+use crate::paquets::{parcourir, relever};
 use crate::ressenti::{COUVERTURE, HEURE, VETEMENTS, boire, chauffe_jusqua, froid_brut};
 use crate::risque::CarteSanitaire;
 use crate::trains::{Roulage, Train};
@@ -102,7 +102,7 @@ use crate::zombies::presence::Presence;
 use corvee::Corvee;
 use officiers::Officiers;
 use piles::{A_CHANGER, Optiques, Prises};
-use soins::{Bord, Endroit, Equipe, Operation, Patient, embaucher, hopitaux, operations, soigner};
+use soins::{Bord, Endroit, Equipe, Operation, Patient, a_l_hopital, embaucher, hopitaux, operations, soigner};
 
 /// Période de la mise à jour des jauges (ticks) : 1 s.
 pub const PERIODE: u64 = crate::app::secondes(1);
@@ -685,58 +685,64 @@ fn demander(
     let creneau_du_tick = tick.0 % PERIODE;
     // Au sol seulement : à bord, rien à demander.
     let du_creneau = registre.du_creneau(creneau_du_tick);
-    let liste: Vec<_> = du_creneau.iter().filter_map(|&(_, e)| personnes.get(e).ok()).collect();
+    let liste = relever(du_creneau, SUR_PLACE, |&(_, e)| personnes.get(e).ok());
     let grave = liste.iter().any(|(.., s, _)| matches!(s.blessure, Blessure::Grave { .. }));
     if grave || a_bord.grave(du_creneau) {
         let infirmiers = registre.infirmiers.values().filter_map(|&e| personnes.get(e).ok());
         let soignants: Vec<Pos> = infirmiers.filter(|(.., s, _)| s.peut_travailler()).map(|(_, m, ..)| m.pos).collect();
         let mut ouverts = hopitaux(&catalogue, &r, (&courant, &emplois), &soignants, &constructions);
         ouverts.extend(a_bord.hopitaux(&catalogue));
-        let au_sol = personnes.iter().map(|(u, m, _, s, _)| (u.numero, Endroit::Sol(m.pos), s.blessure));
-        affectations.0 = operations(&ouverts, au_sol.chain(a_bord.blesses()), creneau_du_tick);
+        let au_sol = parcourir(&personnes, |(u, m, _, s, _)| {
+            a_l_hopital(s.blessure).then_some((u.numero, Endroit::Sol(m.pos), s.blessure))
+        });
+        affectations.0 = operations(&ouverts, au_sol.into_iter().chain(a_bord.blesses()), creneau_du_tick);
     }
     let heure = horloge.heure(tick.0);
-    let mut demander = |u: &Unite, pos: Pos, ressource: IdRessource, secours: Option<IdRessource>, quantite: f32| {
-        if quantite > 0.0 {
-            let demandeur = Demandeur::Unite(u.numero);
-            demandes.write(Demande { demandeur, portee: 0.0, pos, ressource, secours, quantite });
-        }
-    };
     let chaud = catalogue.repas_chaud();
-    for (u, m, ordre, s, dedans) in liste {
+    let demandees = relever(&liste, SUR_PLACE, |&(u, m, ordre, s, dedans)| {
+        let mut siennes = Vec::new();
+        let mut demander = |pos: Pos, ressource: IdRessource, secours: Option<IdRessource>, quantite: f32| {
+            if quantite > 0.0 {
+                let demandeur = Demandeur::Unite(u.numero);
+                siennes.push(Demande { demandeur, portee: 0.0, pos, ressource, secours, quantite });
+            }
+        };
         let logee = loges.0.contains_key(&u.numero);
         if let Some(x) = cuisine::commander(&r, chaud, logee, s) {
-            demander(u, m.pos, x.ressource, None, x.quantite);
+            demander(m.pos, x.ressource, None, x.quantite);
         }
         if froid_brut(&r, meteo.au_point(m.pos, heure)) > 0.0 {
             if s.equipement & VETEMENTS == 0 {
-                demander(u, m.pos, r.vetements, None, 1.0);
+                demander(m.pos, r.vetements, None, 1.0);
             }
             if s.equipement & COUVERTURE == 0 {
-                demander(u, m.pos, r.couvertures, None, 1.0);
+                demander(m.pos, r.couvertures, None, 1.0);
             }
             // Sa part du feu, pour une heure.
             if s.chauffe <= tick.0 && (dedans || logee) {
-                demander(u, m.pos, r.bois, None, r.bois_par_heure);
+                demander(m.pos, r.bois, None, r.bois_par_heure);
             }
         }
         let operation = affectations.0.get(&u.numero);
         let depot = operation.and_then(Operation::depot);
         let (mut cout, sang) = operation.map(|x| x.cout(&r)).unwrap_or_default();
         cout.sacs = corvee::sacs_voulus(au_travail(ordre, Some(m.pos)).1);
-        demander(u, depot.unwrap_or(m.pos), r.sang, None, sang - s.sang);
+        demander(depot.unwrap_or(m.pos), r.sang, None, sang - s.sang);
         let vide = Provisions::default();
         let emporte = if complete(u.numero, tick.0) { plein(catalogue.unite(u.genre)) } else { vide };
-        let Some(repas) = catalogue.unite(u.genre).and_then(|t| catalogue.repas(t)) else { continue };
-        for (k, (ressource, q)) in manque(&r, s, &emporte, &cout).par_ressource(&r, repas).into_iter().enumerate() {
+        let repas = catalogue.unite(u.genre).and_then(|t| catalogue.repas(t));
+        let manques = repas.map(|repas| manque(&r, s, &emporte, &cout).par_ressource(&r, repas));
+        for (k, (ressource, q)) in manques.into_iter().flatten().enumerate() {
             // L'opération puise son eau et ses soins au dépôt de l'hôpital.
             let pos = depot.filter(|_| (1..=3).contains(&k)).unwrap_or(m.pos);
             // Qui a grand soif ne demande que de quoi boire, et prend l'eau non potable s'il n'y en a pas d'autre.
             let pressant = ressource == r.eau && operation.is_none() && s.soif > r.seuil_besoins;
             let (q, secours) = if pressant { (q.min(r.eau_par_prise), Some(r.eau_douteuse)) } else { (q, None) };
-            demander(u, pos, ressource, secours, q);
+            demander(pos, ressource, secours, q);
         }
-    }
+        (!siennes.is_empty()).then_some(siennes)
+    });
+    demandes.write_batch(demandees.into_iter().flatten());
 }
 
 /// Ce qui manque à l'inventaire d'une personne : de quoi avoir `plein`, ou au moins ce dont elle a

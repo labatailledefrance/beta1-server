@@ -234,7 +234,7 @@ fn charge(a: &mut App, n: u32) {
         z.occupation[c] += 1;
         let mut x = Zombie::new(80_000 + k, genre, local, 0.0);
         (x.etat, x.but, x.alerte, x.fin) = (Etat::Chasse, chef, 1, 1_000_000);
-        z.liste.push(x);
+        z.ajouter(x);
     }
 }
 

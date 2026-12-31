@@ -191,6 +191,10 @@ pub struct Zombies {
     pub eveil: Eveil,
     /// Ceux qui passent dans une autre tile à ce tick.
     sorties: Vec<marche::Sortie>,
+    /// Il s'y trouve peut-être un zombie qui n'erre pas, ou en feu. Presque partout il n'y en a pas : le savoir évite de les
+    /// lire tous à chaque tick. Qui rend un zombie tel le note ici ; celui qui n'en trouve plus l'efface.
+    en_quete: bool,
+    en_feu: bool,
 }
 
 impl Zombies {
@@ -202,7 +206,30 @@ impl Zombies {
                 *o = o.saturating_add(1);
             }
         }
-        Zombies { liste, occupation, sans_place, peuplement, eveil: Eveil::default(), sorties: Vec::new() }
+        let (en_quete, en_feu) = (true, true);
+        Zombies {
+            liste,
+            occupation,
+            sans_place,
+            peuplement,
+            eveil: Eveil::default(),
+            sorties: Vec::new(),
+            en_quete,
+            en_feu,
+        }
+    }
+
+    /// Ceux qui n'errent pas : en chasse, ou attirés.
+    pub fn en_quete(&self) -> impl Iterator<Item = &Zombie> {
+        let liste = if self.en_quete { self.liste.as_slice() } else { &[] };
+        liste.iter().filter(|z| z.etat != Etat::Errance)
+    }
+
+    /// Un zombie de plus, qui peut déjà être en chasse ou en feu ; sa case est comptée à part.
+    pub fn ajouter(&mut self, zombie: Zombie) {
+        self.en_quete |= zombie.etat != Etat::Errance;
+        self.en_feu |= zombie.brule != 0;
+        self.liste.push(zombie);
     }
 
     /// Tous les zombies de la tile : placés, sans place, et ceux qui attendent la leur.

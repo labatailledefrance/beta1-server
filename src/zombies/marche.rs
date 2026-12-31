@@ -317,7 +317,7 @@ pub(super) fn passer(
         partis.push((*e, s.rang));
         if let Ok((_, mut z)) = tiles.get_mut(a) {
             z.occupation[k1] += 1;
-            z.liste.push(zombie);
+            z.ajouter(zombie);
         }
     }
     // Retrait des partis, en ordre décroissant de rang pour garder les indices valides.
