@@ -99,7 +99,7 @@ fn classe(a: &App, id: &str) -> u64 {
     1 << a.world().resource::<Catalogue>().id_itineraire(id).unwrap().0
 }
 
-/// Coupe l'arête du milieu à ces classes ; le réseau bascule une seconde après.
+/// Coupe l'arête du milieu à ces classes ; le réseau bascule [`DELAI`] après.
 fn couper(a: &mut App, cause: u64, classes: u64) {
     a.world_mut().resource_mut::<Coupures>().poser(Cause::Cratere(cause), vec![(COUPEE, classes)]);
 }
@@ -144,11 +144,13 @@ fn prochain(a: &mut App, version: u32, delai: u64) -> Trajet {
 #[test]
 fn coupe_pendant_son_calcul_un_trajet_est_refait() {
     let mut a = monde();
+    // La bascule tombe pendant le calcul, plus court qu'elle.
+    couper(&mut a, 1, u64::MAX);
+    app::avancer_de(&mut a, DELAI - 5);
     partir(&mut a);
     app::avancer_de(&mut a, 3);
     let premier = pret_au(&a).expect("un calcul en cours");
-    couper(&mut a, 1, u64::MAX);
-    app::avancer_de(&mut a, DELAI + 2);
+    app::avancer_de(&mut a, 5);
     assert!(a.world().resource::<Coupures>().appliquees().contains_key(&COUPEE), "le réseau a basculé");
     assert_eq!(pret_au(&a), Some(premier), "avant la fin du calcul");
     while a.world().resource::<Tick>().0 < premier {
