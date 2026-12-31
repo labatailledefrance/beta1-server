@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use beta1_common::catalogue::{DepotInitial, IdRessource};
+use beta1_common::catalogue::{DepotInitial, IdRessource, TypeFormation};
 use beta1_server::catalogue::{self, Catalogue, Erreurs};
 
 const ZOMBIE: &str = "[zombie]
@@ -127,6 +127,32 @@ fn mod_base_valide() {
     assert_eq!(z.perception_chasse, 5);
     assert_eq!(z.memoire_proie, 1200);
     assert!((z.cos_demi_cone - 0.5).abs() < 1e-6);
+}
+
+/// Une formation qui a des véhicules a une place pour chacun de ses hommes : sinon ils la suivent à pied. Seul le régiment
+/// d'infanterie à pied n'en a que pour sa logistique.
+#[test]
+fn chacun_a_sa_place_dans_les_vehicules_de_sa_formation() {
+    /// Hommes, véhicules et places d'une formation, subordonnées comprises.
+    fn compte(c: &Catalogue, f: &TypeFormation) -> [u32; 3] {
+        let mut total = [0; 3];
+        for vehicule in f.membres.iter().map(|&m| c.unite(m).unwrap().vehicule.as_ref()) {
+            match vehicule {
+                None => total[0] += 1,
+                Some(v) => (total[1], total[2]) = (total[1] + 1, total[2] + u32::from(v.places)),
+            }
+        }
+        for e in &f.elements {
+            let siens = compte(c, c.formation(e.modele).unwrap());
+            (0..3).for_each(|k| total[k] += siens[k] * u32::from(e.nombre));
+        }
+        total
+    }
+    let c = crate::commun::base();
+    for f in c.formations().iter().filter(|f| f.id != "regiment-infanterie") {
+        let [hommes, vehicules, places] = compte(&c, f);
+        assert!(vehicules == 0 || places >= hommes, "{} : {hommes} hommes, {places} places", f.id);
+    }
 }
 
 #[test]

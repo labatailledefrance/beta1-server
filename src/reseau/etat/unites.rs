@@ -401,7 +401,7 @@ fn tache(o: &Ordre) -> Tache {
         Ordre::Entrer { .. } => Tache::Entrer,
         Ordre::Batir { .. } => Tache::Batir,
         Ordre::Charger { etape: Etape::VersA | Etape::Chargement, .. } => Tache::Charger,
-        Ordre::Charger { .. } => Tache::Livrer,
+        Ordre::Charger { .. } | Ordre::Decharger { .. } => Tache::Livrer,
         Ordre::Decontaminer { .. } => Tache::Decontaminer,
         Ordre::MissionDeFeu { .. } => Tache::MissionDeFeu,
         Ordre::TraiterCorps { etape: EtapeCorps::Porte, .. } => Tache::PorterCorps,

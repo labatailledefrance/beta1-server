@@ -232,9 +232,11 @@ fn travail<'a>(
             let reste = if quantite > 0.0 { (quantite - fait).clamp(0.0, contenu) } else { contenu };
             Some((genre, part(reste, fait + reste)))
         }
-        (Ordre::Transvaser { etape: EtapeTravail::Travail, depuis, .. }, Some((_, c))) => {
-            Some((Dechargement, suivi.avancement(t, Dechargement, qui, depuis, c.masse(catalogue))))
-        }
+        (
+            Ordre::Transvaser { etape: EtapeTravail::Travail, depuis, .. }
+            | Ordre::Decharger { etape: EtapeTravail::Travail, depuis, .. },
+            Some((_, c)),
+        ) => Some((Dechargement, suivi.avancement(t, Dechargement, qui, depuis, c.masse(catalogue)))),
         (Ordre::Depanner { etape: EtapeDepannage::Attelage, depuis, .. }, _) => {
             let duree = depannage(catalogue, u.genre).map_or(0.0, |d| d.attelage);
             Some((Attelage, part(duree - t.saturating_sub(depuis) as f32 / TICKS_PER_SECOND as f32, duree)))
@@ -376,14 +378,15 @@ fn d_un_aeronef<'d>(
     let ty = catalogue.aeronef(a.genre)?;
     let fret = ty.fret.zip(cargaison);
     let qui = u64::from(a.numero);
-    let mission = mission.0.zip(fret).and_then(|(m, (f, c))| match m.etape {
-        Etape::Chargement => {
-            Some((Chargement, chargement(catalogue, &f, c, depot(m.depot), (m.ressource, m.quantite, m.depuis))))
+    let mission = mission.0.zip(fret).and_then(|(m, (f, c))| match (m.etape, m.prise) {
+        (Etape::Chargement, Some(p)) => {
+            Some((Chargement, chargement(catalogue, &f, c, depot(p.depot), (p.ressource, p.quantite, m.depuis))))
         }
-        Etape::Dechargement => {
-            Some((Dechargement, suivi.avancement(t, Dechargement, qui, m.depuis, c.quantite(m.ressource))))
+        (Etape::Dechargement, prise) => {
+            let reste = prise.map_or_else(|| c.masse(catalogue), |p| c.quantite(p.ressource));
+            Some((Dechargement, suivi.avancement(t, Dechargement, qui, m.depuis, reste)))
         }
-        Etape::VersA | Etape::VersB => None,
+        _ => None,
     });
     let rotation = navette
         .0

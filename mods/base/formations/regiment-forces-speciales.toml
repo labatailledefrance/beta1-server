@@ -1,9 +1,9 @@
 #:schema ../../../schema/objet.schema.json
-# Régiment de forces spéciales (D-01) : 88 hommes, 33 véhicules.
+# Régiment de forces spéciales (D-01) : 88 hommes, 34 véhicules.
 # Reconnaissance et sauvetage des poches de survivants. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "regiment"
-membres = ["chef-de-corps", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
+membres = ["chef-de-corps", "operateur-radio-jtac", "infirmier", "infirmier", "vt4", "vt4"]
 subordonnees = [
   { formation = "compagnie-forces-speciales", nombre = 3 },
   { formation = "groupe-quads" },

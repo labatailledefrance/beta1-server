@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::Pos;
-use beta1_common::protocol::Consigne;
+use beta1_common::protocol::{Consigne, Destination};
 
 use super::combat::{ARRET, Feu};
 use super::{
@@ -68,6 +68,14 @@ pub(super) fn ordre(
         }
         Consigne::Emballer { depot, ressource, quantite, colis } => au_travail(depot, ressource, quantite, Some(colis)),
         Consigne::Deballer { depot, ressource, quantite } => au_travail(depot, ressource, quantite, None),
+        Consigne::Decharger { vers } => {
+            let but = match vers {
+                Destination::Depot(n) => place(n)?,
+                Destination::Point(p) => p,
+                Destination::Unite(_) | Destination::ABord => return None,
+            };
+            Some(Ordre::Decharger { vers, etape: EtapeTravail::EnRoute, but: Some(but), depuis })
+        }
         // Le but vient au premier passage de [`suivre`] : la place du véhicule visé.
         Consigne::Transvaser { vers } if vers != u.numero => {
             Some(Ordre::Transvaser { vers, etape: EtapeTravail::EnRoute, but: None, depuis })

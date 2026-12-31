@@ -57,7 +57,7 @@ pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise. À changer avec toute section de l'état
 /// ([`crate::etat`]) qui s'écrit ou se lit autrement : une mise à jour reprend la partie en cours
 /// tant que le format est le même.
-pub const FORMAT: u32 = 98;
+pub const FORMAT: u32 = 99;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
 

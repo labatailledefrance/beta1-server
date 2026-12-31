@@ -7,10 +7,12 @@ use bevy::prelude::*;
 use beta1_common::catalogue::Echelon;
 use beta1_common::formation::NORD;
 use beta1_common::geo::Pos;
-use beta1_common::protocol::Consigne;
+use beta1_common::protocol::{Consigne, Disposition};
 
 use super::constitues::Constitues;
+use super::montee::Sieges;
 use super::parcours::ParcoursSuivis;
+use super::serrer::Terrain;
 use super::{Affectation, Cible, Membres, OrdreRecu, Organigramme, durable, retirer};
 use crate::app::Tick;
 use crate::unites::{Mobile, OrdreJoueur, ReglerTir, Unite};
@@ -23,9 +25,12 @@ struct EtatMajor<'a, 'w, 's> {
     tick: u64,
     organigramme: &'a mut Organigramme,
     constitues: &'a Constitues<'w, 's>,
+    sieges: &'a Sieges<'w, 's>,
     membres: Membres,
     /// Position des unités au sol.
     positions: BTreeMap<u32, Pos>,
+    /// Celles d'entre elles qui sont des véhicules.
+    vehicules: BTreeSet<u32>,
     /// Tout ce qui peut être d'une formation.
     connues: BTreeSet<u32>,
     /// Changements de formation à demander.
@@ -47,6 +52,53 @@ impl EtatMajor<'_, '_, '_> {
 
     fn ordonner(&mut self, n: u32, c: &Consigne, sortie: &mut Sortie) {
         self.organigramme.ordonner(n, c, self.tick, &self.membres, &self.positions, sortie);
+    }
+
+    /// La formation `n` va à `but`, dans cette `disposition` ; à la mer et en vol, il n'y en a pas.
+    fn former(&mut self, n: u32, (but, disposition): (Pos, Disposition), sortie: &mut Sortie) {
+        let formation = self.organigramme.formations.get(&n);
+        let serree =
+            formation.is_some_and(|f| f.echelon.a_terre() && !f.dissoute) && disposition != Disposition::Etendue;
+        if !serree {
+            self.ordonner(n, &Consigne::Rejoindre { but }, sortie);
+            return;
+        }
+        let o = &mut *self.organigramme;
+        o.liberer(n, &self.membres);
+        if let Some(f) = o.formations.get_mut(&n) {
+            f.propre = true;
+        }
+        let terrain = Terrain { positions: &self.positions, vehicules: &self.vehicules };
+        o.serrer(n, (but, disposition), self.tick, &self.membres, &terrain, sortie);
+    }
+
+    /// Les hommes à pied de `cible` montent dans leurs véhicules, qui s'arrêtent et les attendent ([`super::montee`]).
+    fn monter(&mut self, cible: &Cible, sortie: &mut Sortie) {
+        let (chef, unites) = match cible {
+            Cible::Formation(n) => (Some(*n), self.organigramme.unites(*n, &self.membres)),
+            Cible::Unites(liste) => (None, self.connues(liste)),
+        };
+        let (mut a_pied, mut vehicules) = self.sieges.relever();
+        a_pied.retain(|x| unites.binary_search(&x.numero).is_ok());
+        // Toute la formation s'arrête ; de simples unités, seuls ceux qui montent et ce qui les prend.
+        if let Some(n) = chef {
+            self.ordonner(n, &Consigne::Tenir, sortie);
+        }
+        let voulues = a_pied.len();
+        let montent = self.organigramme.repartir_a_bord(a_pied, &mut vehicules, chef);
+        let montees = montent.values().map(Vec::len).sum::<usize>();
+        info!("monter : {montees} unités sur {voulues} ont une place, dans {} véhicules", montent.len());
+        let arretes: Vec<u32> = montent.keys().copied().filter(|v| chef.is_none() || !unites.contains(v)).collect();
+        self.organigramme.propres.extend(&arretes);
+        if !arretes.is_empty() {
+            sortie.push((arretes, Consigne::Tenir));
+        }
+        for (vehicule, passagers) in montent {
+            if chef.is_none() {
+                self.organigramme.propres.extend(&passagers);
+            }
+            sortie.push((passagers, Consigne::Embarquer { vehicule }));
+        }
     }
 
     /// Groupe ad hoc de ces unités.
@@ -74,6 +126,20 @@ impl EtatMajor<'_, '_, '_> {
                 }
             }
             (Cible::Formation(n), Consigne::Rattacher { formation }) => self.rattacher(*n, *formation, sortie),
+            (cible, Consigne::Monter) => self.monter(cible, sortie),
+            (Cible::Formation(n), &Consigne::Former { but, disposition }) => {
+                self.former(*n, (but, disposition), sortie);
+            }
+            (Cible::Unites(liste), &Consigne::Former { but, disposition }) => {
+                let connues = self.connues(liste);
+                self.organigramme.propres.extend(&connues);
+                if disposition == Disposition::Etendue {
+                    sortie.push((connues, Consigne::Rejoindre { but }));
+                } else {
+                    let terrain = Terrain { positions: &self.positions, vehicules: &self.vehicules };
+                    self.organigramme.serrer_unites(&connues, (but, disposition), &self.membres, &terrain, sortie);
+                }
+            }
             (Cible::Formation(n), c) => self.ordonner(*n, c, sortie),
             (Cible::Unites(liste), Consigne::Detacher) => {
                 // Elles gardent leur ordre en cours : leur nouveau groupe n'en donne pas.
@@ -107,7 +173,12 @@ impl EtatMajor<'_, '_, '_> {
         if let Some(c) = self.consigne_durable(a) {
             let (o, membres) = (&mut *self.organigramme, &self.membres);
             o.liberer(n, membres);
+            let disposition = o.disposition(a);
             match c {
+                Consigne::Rejoindre { but } if disposition != Disposition::Etendue => {
+                    let terrain = Terrain { positions: &self.positions, vehicules: &self.vehicules };
+                    o.serrer(a, (but, disposition), self.tick, membres, &terrain, sortie);
+                }
                 Consigne::Rejoindre { but } => {
                     let cap = o.formations.get(&a).map_or(NORD, |f| f.cap);
                     o.repartir(a, but, cap, self.tick, membres, sortie);
@@ -161,7 +232,7 @@ pub(super) fn decomposer(
     tick: Res<Tick>,
     mut lus: MessageReader<OrdreRecu>,
     (mut organigramme, mut suivis): (ResMut<Organigramme>, ResMut<ParcoursSuivis>),
-    (unites, constitues): (Query<(&Unite, Option<&Mobile>)>, Constitues),
+    (unites, constitues, sieges): (Query<(&Unite, Option<&Mobile>)>, Constitues, Sieges),
     mut ordres: MessageWriter<OrdreJoueur>,
     (mut affectations, mut reglages): (MessageWriter<Affectation>, MessageWriter<ReglerTir>),
 ) {
@@ -179,8 +250,10 @@ pub(super) fn decomposer(
         tick: tick.0,
         organigramme: &mut organigramme,
         constitues: &constitues,
+        sieges: &sieges,
         membres,
         positions,
+        vehicules: sieges.vehicules().collect(),
         connues,
         affectations: Vec::new(),
         reglages: Vec::new(),

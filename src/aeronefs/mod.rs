@@ -102,7 +102,7 @@ use avion::Avion;
 use entretien::Potentiel;
 use epaves::Epaves;
 use escadrille::Escadrilles;
-pub use fret::{Mission, MissionFret};
+pub use fret::{Mission, MissionFret, Prise};
 use heliportage::Heliportage;
 use inertie::{Elan, gagner, passer, rejoindre, vers_la_hauteur};
 use navette::NavetteLargage;
@@ -797,7 +797,8 @@ fn appliquer_ordres(
             // Largage : un avion qui en est capable, du fret ou de ses passagers.
             let largue = |quoi| catalogue.aeronef(a.genre).is_some_and(|t| axe::largue(t, quoi));
             // Fret (avion de transport) : une mission, ou une navette, qui avancent ensuite par étapes.
-            if let Consigne::Charger { .. } | Consigne::NavetteLargage { .. } = o.consigne {
+            if let Consigne::Charger { .. } | Consigne::Decharger { .. } | Consigne::NavetteLargage { .. } = o.consigne
+            {
                 let porteur = fret::Porteur { a, vol, soute, emport, cargaison: *cargaison, rang: rang as u16 };
                 if let Some(d) = fret::depart(&catalogue, &depots, &porteur, &o.consigne, tick.0) {
                     (mission.0, navette.0, heliportage.0, passages.0) = (d.mission, d.navette, None, None);
@@ -845,6 +846,7 @@ fn appliquer_ordres(
                 Consigne::Debarquer
                 | Consigne::Embarquer { .. }
                 | Consigne::Charger { .. }
+                | Consigne::Decharger { .. }
                 | Consigne::Fret(_)
                 | Consigne::Ravitailler { .. }
                 | Consigne::Frapper { .. }
@@ -859,6 +861,8 @@ fn appliquer_ordres(
                 | Consigne::Entrer { .. }
                 | Consigne::Poster { .. }
                 | Consigne::Detacher
+                | Consigne::Former { .. }
+                | Consigne::Monter
                 | Consigne::Tirer(_)
                 | Consigne::Rattacher { .. }
                 | Consigne::NavetteLargage { .. }

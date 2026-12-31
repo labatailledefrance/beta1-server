@@ -5,7 +5,7 @@
 //! point par un `Rejoindre` ordinaire, puis au suivant quand elles y sont. Comme un orchestrateur
 //! qui déroule un déploiement par étapes : il attend que l'étape soit prête, mais pas sans fin.
 //! Les derniers ont [`ATTENTE`] après l'arrivée du premier ; passé ce délai, ils rattrapent en
-//! chemin. Une unité à sec ou sans chemin ne bloque donc pas les autres.
+//! chemin. Une formation garde d'un point à l'autre la disposition de son dernier déplacement ([`super::serrer`]). Une unité à sec ou sans chemin ne bloque donc pas les autres.
 //!
 //! Les domaines disent eux-mêmes qui est arrivé ([`Marche`], écrit dans [`Releve`]).
 //!
@@ -19,9 +19,11 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use beta1_common::geo::Pos;
-use beta1_common::protocol::{Consigne, Parcours};
+use beta1_common::protocol::{Consigne, Disposition, Parcours};
 
 use super::constitues::Constitues;
+use super::montee::Sieges;
+use super::serrer::Terrain;
 use super::{Cible, Membres, OrdreRecu, Organigramme};
 use crate::aeronefs::Aeronef;
 use crate::aeronefs::passages::Passages;
@@ -116,11 +118,12 @@ pub(super) fn a_relever(tick: Res<Tick>, suivis: Res<ParcoursSuivis>) -> bool {
 #[derive(Resource, Debug, Clone, Default)]
 pub struct Suites(pub Arc<BTreeMap<u32, Arc<Parcours>>>);
 
-/// Ce que le chef lit de ses troupes : l'effectif, les positions, et qui est arrivé parmi celles
+/// Ce que le chef lit de ses troupes : l'effectif, les positions, les véhicules, et qui est arrivé parmi celles
 /// en route vers un point.
 struct Troupes {
     membres: Membres,
     positions: BTreeMap<u32, Pos>,
+    vehicules: BTreeSet<u32>,
     arrivees: BTreeMap<u32, bool>,
 }
 
@@ -161,7 +164,11 @@ impl ParcoursSuivis {
         let but = *p.points.first()?;
         let etapes = Etapes { parcours: p.clone(), etape: 0 };
         self.0.push(Suivi { cible: cible.clone(), etapes, depuis: tick, premier: None });
-        Some(OrdreRecu { origine: r.origine, cible, consigne: Consigne::Rejoindre { but } })
+        let consigne = match cible {
+            Cible::Formation(n) => Consigne::Former { but, disposition: o.disposition(n) },
+            Cible::Unites(_) => Consigne::Rejoindre { but },
+        };
+        Some(OrdreRecu { origine: r.origine, cible, consigne })
     }
 
     /// L'unité `numero`, membre de `formation`, suit un parcours qui la mènera plus loin que le point où elle va.
@@ -232,7 +239,13 @@ impl Suivi {
         let consigne = Consigne::Rejoindre { but };
         match &self.cible {
             Cible::Unites(l) => sortie.push((l.clone(), consigne)),
-            Cible::Formation(n) => o.descendre(*n, &consigne, tick, &t.membres, &t.positions, sortie),
+            Cible::Formation(n) => match o.disposition(*n) {
+                Disposition::Etendue => o.descendre(*n, &consigne, tick, &t.membres, &t.positions, sortie),
+                serree => {
+                    let terrain = Terrain { positions: &t.positions, vehicules: &t.vehicules };
+                    o.serrer(*n, (but, serree), tick, &t.membres, &terrain, sortie);
+                }
+            },
         }
         self.etapes.continue_apres()
     }
@@ -243,7 +256,7 @@ pub(super) fn avancer(
     tick: Res<Tick>,
     mut suivis: ResMut<ParcoursSuivis>,
     mut organigramme: ResMut<Organigramme>,
-    (unites, constitues): (Query<(&Unite, Option<&Mobile>)>, Constitues),
+    (unites, constitues, sieges): (Query<(&Unite, Option<&Mobile>)>, Constitues, Sieges),
     mut marches: MessageReader<Marche>,
     mut ordres: MessageWriter<OrdreJoueur>,
 ) {
@@ -252,7 +265,7 @@ pub(super) fn avancer(
         return;
     }
     let (membres, positions) = constitues.effectifs(&unites);
-    let troupes = Troupes { membres, positions, arrivees };
+    let troupes = Troupes { membres, positions, vehicules: sieges.vehicules().collect(), arrivees };
     let mut sortie = Sortie::new();
     suivis.0.retain_mut(|s| s.avancer(tick.0, &mut organigramme, &troupes, &mut sortie));
     ordres.write_batch(sortie.into_iter().map(|(unites, consigne)| OrdreJoueur { origine: 0, unites, consigne }));
@@ -309,6 +322,7 @@ mod tests {
         let t = Troupes {
             membres: Membres::new(),
             positions: BTreeMap::new(),
+            vehicules: BTreeSet::new(),
             arrivees: arrivees.iter().copied().collect(),
         };
         s.avancer(tick, &mut Box::<Organigramme>::default(), &t, sortie).then_some(s.etapes.etape)

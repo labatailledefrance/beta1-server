@@ -1,5 +1,5 @@
-//! Fret d'un avion de transport (D-03, D-05) : la mission que donne l'ordre `Charger`, et comment elle avance ; le départ
-//! d'une navette de largage, que [`super::navette`] fait avancer.
+//! Fret d'un avion de transport (D-03, D-05) : la mission que donne l'ordre `Charger` ou `Decharger`, et comment elle
+//! avance ; le départ d'une navette de largage, que [`super::navette`] fait avancer.
 
 use std::collections::BTreeSet;
 
@@ -17,22 +17,29 @@ use crate::catalogue::Catalogue;
 use crate::logistique::{Cargaison, Depots, EtapeFinie, VIDE, plateformes};
 use crate::unites::{Etape, Mobile, Unite};
 
-/// Mission de fret d'un avion de transport (ordre `Charger`, D-03) : se poser près du dépôt
-/// A, y charger, se poser près de la destination, y décharger, puis tenir. Le vol passe par
+/// Mission de fret d'un avion de transport (D-03) : se poser près du dépôt A, y charger, se poser près de la
+/// destination, y décharger, puis tenir ; un ordre `Decharger` commence au second vol. Le vol passe par
 /// [`OrdreVol::Poser`] ; la manutention est à la logistique, qui annonce la fin du
 /// chargement et du déchargement ([`EtapeFinie`]). `None` : pas de mission.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
 pub struct MissionFret(pub Option<Mission>);
 
-/// Une mission de fret en cours.
+/// Ce qu'une mission de fret prend à un dépôt.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Mission {
+pub struct Prise {
     /// Dépôt où charger.
     pub depot: u32,
     /// Ressource.
     pub ressource: IdRessource,
     /// Quantité voulue ; 0 : autant qu'il peut.
     pub quantite: f32,
+}
+
+/// Une mission de fret en cours.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Mission {
+    /// Ce qu'il charge, puis décharge ; `None` : rien à charger, il décharge tout ce qu'il a à bord.
+    pub prise: Option<Prise>,
     /// Où décharger : un dépôt, un point ou une unité (auprès d'elle, comme en un point).
     pub vers: Destination,
     /// Étape.
@@ -45,7 +52,8 @@ pub struct Mission {
     pub depuis: u64,
 }
 
-crate::etat::format::sauver_struct!(Mission { depot, ressource, quantite, vers, etape, but, parti, depuis });
+crate::etat::format::sauver_struct!(Prise { depot, ressource, quantite });
+crate::etat::format::sauver_struct!(Mission { prise, vers, etape, but, parti, depuis });
 
 /// Un avion de transport à qui on donne un ordre de fret.
 pub(super) struct Porteur<'a> {
@@ -86,8 +94,18 @@ pub(super) fn depart(
             let ressource = IdRessource(ressource);
             let but = au_sol(depot)?.pos;
             catalogue.ressource(ressource)?;
-            let etape = Etape::VersA;
-            let m = Mission { depot, ressource, quantite, vers, etape, but, parti: false, depuis: tick };
+            let prise = Some(Prise { depot, ressource, quantite });
+            let m = Mission { prise, vers, etape: Etape::VersA, but, parti: false, depuis: tick };
+            Some(Depart { mission: Some(m), navette: None, ordre: OrdreVol::Poser { but } })
+        }
+        Consigne::Decharger { vers } => {
+            let but = match vers {
+                Destination::Depot(n) => au_sol(n)?.pos,
+                Destination::Point(p) => p,
+                Destination::Unite(_) | Destination::ABord => return None,
+            };
+            p.cargaison.filter(|c| !c.stock.est_vide() || c.citerne.is_some_and(|x| x.1 > VIDE))?;
+            let m = Mission { prise: None, vers, etape: Etape::VersB, but, parti: false, depuis: tick };
             Some(Depart { mission: Some(m), navette: None, ordre: OrdreVol::Poser { but } })
         }
         // Déjà chargé, et pas au dépôt, il commence par larguer.
@@ -164,9 +182,9 @@ pub(super) fn avancer(
             Etape::VersA | Etape::VersB => {}
             Etape::Chargement
                 if finies.contains(&(a.numero, m.depuis))
-                    && cargaison.is_none_or(|c| c.quantite(m.ressource) <= 1e-4) =>
+                    && !m.prise.zip(*cargaison).is_some_and(|(p, c)| c.quantite(p.ressource) > VIDE) =>
             {
-                info!(numero = a.numero, "aéronef : rien chargé au dépôt {}, il tient", m.depot);
+                info!(numero = a.numero, "aéronef : rien chargé, il tient");
                 fin = true;
             }
             Etape::Chargement if finies.contains(&(a.numero, m.depuis)) && m.vers == Destination::ABord => {

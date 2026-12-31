@@ -191,6 +191,7 @@ impl<'a> Groupe<'a> {
             Consigne::Approvisionner { .. }
             | Consigne::Ravitailler { .. }
             | Consigne::Charger { .. }
+            | Consigne::Decharger { .. }
             | Consigne::Emballer { .. }
             | Consigne::Deballer { .. }
             | Consigne::Transvaser { .. } => {
@@ -223,6 +224,9 @@ impl<'a> Groupe<'a> {
             | Consigne::Frapper { .. }
             | Consigne::Larguer { .. }
             | Consigne::Detacher
+            // Le chef en a fait des ordres à chacune ([`crate::commandement`]).
+            | Consigne::Former { .. }
+            | Consigne::Monter
             | Consigne::Tirer(_)
             | Consigne::Rattacher { .. }
             | Consigne::NavetteLargage { .. }

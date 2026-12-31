@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
-# Section de ponts d'assaut (D-01) : trois SPRAT, un pont chacun. Composition : hypothèse de jeu, à vérifier.
+# Section de ponts d'assaut (D-01) : trois SPRAT, un pont chacun, et le VT4 du chef de section. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "section"
-membres = ["chef-de-section", "sprat", "sprat", "sprat"]
+membres = ["chef-de-section", "vt4", "sprat", "sprat", "sprat"]
 ecart = 60.0
