@@ -396,7 +396,8 @@ pub fn relayer(tick: Res<Tick>, catalogue: Res<Catalogue>, mut tiles: Query<(&Ti
     // Où personne ne chasse, personne ne relaie.
     let a_lire = |x: &(Peuplee, Vec<Relayeur>)| if x.0.1.en_quete { nombre(x) } else { 0 };
     en_parallele(&mut tiles, SUR_PLACE, a_lire, |((_, z), siens)| {
-        z.en_quete = z.en_quete().next().is_some();
+        let quelqu_un = z.en_quete().next().is_some();
+        z.en_quete = quelqu_un;
         siens.extend(z.en_quete().filter_map(relayeur));
     });
     // Relayeurs des bords, vus depuis chaque tile voisine qu'ils atteignent (tiles dans l'ordre).
