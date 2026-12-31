@@ -20,8 +20,8 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::sommaire::Sommaire;
 use beta1_common::piste::{Piste, Rang, RefPiste};
 use beta1_common::protocol::{
-    Assise, Consigne, Destination, EtapeConvoi, EtapeNavette, EtatFret, EtatPoche, EtatTrain, Forme, Largage, Liaison,
-    Obus, Parcours, Patrouille, PhaseVol, Plages, ZonePose, ecrire_consigne, lire_consigne,
+    Assise, Consigne, Destination, Disposition, EtapeConvoi, EtapeNavette, EtatFret, EtatPoche, EtatTrain, Forme,
+    Largage, Liaison, Obus, Parcours, Patrouille, PhaseVol, Plages, ZonePose, ecrire_consigne, lire_consigne,
 };
 
 /// Un type qui s'écrit dans un instantané et s'y relit à l'identique.
@@ -363,6 +363,7 @@ sauver_enum!(Forme { Cercle, Huit });
 sauver_enum!(Obus { Explosif, Eclairant });
 sauver_enum!(Largage { Fret, Passagers });
 sauver_enum!(Colis { Caisse, Palette, Conteneur });
+sauver_enum!(Disposition { Etendue, Groupee, Ligne, Colonne, Cercle });
 sauver_enum!(Echelon { Equipe, Groupe, Patrouille, Section, Compagnie, Regiment, GroupeNaval });
 sauver_enum!(EtatFret { EnRoute, AuPort, SansGarnison, PeuProfond, RienACharger, SansCarburant });
 sauver_enum!(EtatTrain { Arrete, EnRoute, SansConducteur, SansVoie, SansCourant, VoieCoupee, Immobilise });

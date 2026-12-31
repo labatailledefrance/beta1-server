@@ -101,6 +101,11 @@ fn destination(d: Destination) -> Option<Bout> {
     }
 }
 
+/// Le trajet de qui va décharger tout ce qu'il a.
+fn vidage(vers: Destination) -> Trajet {
+    Trajet { porte: Porte::Ressources(Vec::new()), de: None, vers: destination(vers), permanent: false }
+}
+
 /// Un véhicule, d'après son ordre.
 fn d_un_vehicule(pos: Pos, ordre: &Ordre) -> Occupation {
     match *ordre {
@@ -111,6 +116,7 @@ fn d_un_vehicule(pos: Pos, ordre: &Ordre) -> Occupation {
             vers: destination(vers),
             permanent: navette,
         }),
+        Ordre::Decharger { vers, .. } => Occupation::Porte(vidage(vers)),
         Ordre::Approvisionner { zone, depot: d, .. } => Occupation::Porte(Trajet {
             porte: Porte::Besoins,
             de: d.map(depot),
@@ -147,12 +153,15 @@ fn d_un_aeronef(
         return Occupation::Porte(Trajet { porte: Porte::Debarquement, de, vers, permanent: true });
     }
     match mission.0 {
-        Some(m) => Occupation::Porte(Trajet {
-            porte: Porte::Ressources(vec![m.ressource.0]),
-            de: Some(depot(m.depot)),
-            vers: destination(m.vers),
-            permanent: false,
-        }),
+        Some(m) => Occupation::Porte(m.prise.map_or_else(
+            || vidage(m.vers),
+            |p| Trajet {
+                porte: Porte::Ressources(vec![p.ressource.0]),
+                de: Some(depot(p.depot)),
+                vers: destination(m.vers),
+                permanent: false,
+            },
+        )),
         None if *ordre == OrdreVol::Tenir => Occupation::Attend(pos),
         None => Occupation::Autre,
     }

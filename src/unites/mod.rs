@@ -378,6 +378,17 @@ pub enum Ordre {
         /// Place d'où les arroser ; `None` : elle y est, ou n'a plus d'eau.
         but: Option<Pos>,
     },
+    /// Décharger toute sa cargaison en `vers`, un dépôt ou un point (D-03), puis tenir.
+    Decharger {
+        /// Où.
+        vers: Destination,
+        /// Il y va, ou il décharge.
+        etape: EtapeTravail,
+        /// Point où il roule ; `None` : il y est.
+        but: Option<Pos>,
+        /// Tick de l'ordre.
+        depuis: u64,
+    },
     /// Dépanner le véhicule `vehicule` : l'atteler et le ramener à l'atelier ([`depannage`]).
     Depanner {
         /// Numéro du véhicule.
@@ -418,7 +429,7 @@ pub enum Ordre {
     },
 }
 
-/// Étapes d'un ordre [`Ordre::Emballer`] ou [`Ordre::Transvaser`].
+/// Étapes d'un ordre [`Ordre::Emballer`], [`Ordre::Transvaser`] ou [`Ordre::Decharger`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum EtapeTravail {
     /// Il roule jusqu'au dépôt ou au véhicule.
@@ -493,7 +504,7 @@ impl Ordre {
             Ordre::Charger { .. } => None,
             Ordre::Ravitailler { but, .. } | Ordre::TraiterCorps { but, .. } | Ordre::Approvisionner { but, .. } => but,
             Ordre::Emballer { but, .. } | Ordre::Transvaser { but, .. } | Ordre::Depanner { but, .. } => but,
-            Ordre::RemettreEnRoute { but, .. } => but,
+            Ordre::Decharger { but, .. } | Ordre::RemettreEnRoute { but, .. } => but,
         }
     }
 }

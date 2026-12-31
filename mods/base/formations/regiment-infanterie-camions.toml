@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment d'infanterie sur camions (D-01) : 390 hommes, 35 véhicules.
+# L'infanterie de garde de la brigade de garnison (G-06) : quatre compagnies de combat, que leurs camions suivent partout, et sa
+# compagnie de commandement et de logistique. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-corps", "operateur-radio-jtac", "infirmier", "infirmier", "vt4", "vt4"]
+subordonnees = [
+  { formation = "compagnie-infanterie-camions", nombre = 4 },
+  { formation = "compagnie-logistique" },
+]
+ecart = 500.0

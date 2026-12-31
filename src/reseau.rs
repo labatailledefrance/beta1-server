@@ -217,6 +217,8 @@ pub struct Instantane {
     pub embarques: Arc<BTreeMap<u32, u32>>,
     /// Passagers des véhicules et des aéronefs qui en ont : numéro → unités à bord, croissantes.
     pub passagers: Arc<BTreeMap<u32, Vec<PassagerVue>>>,
+    /// Ceux des navires et des trains.
+    pub des_navires: Arc<BTreeMap<u32, Vec<PassagerVue>>>,
     /// Actions en cours, avec leur avancement.
     pub actions: Arc<crate::actions::Actions>,
     /// Transports du monde (D-03), à leur version.
@@ -293,7 +295,7 @@ pub fn passagers_vus(
     let vide = Vec::new();
     let mut vehicules = Vec::new();
     for n in suivies {
-        let actuels = inst.passagers.get(n).unwrap_or(&vide);
+        let actuels = inst.passagers.get(n).or_else(|| inst.des_navires.get(n)).unwrap_or(&vide);
         match envoyes.get(n) {
             Some(e) if e == actuels => continue,
             None if actuels.is_empty() => continue,

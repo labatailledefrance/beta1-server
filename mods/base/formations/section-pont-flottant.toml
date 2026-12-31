@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
-# Section de pont flottant (D-01) : six PFM, soixante mètres de pont. Composition : hypothèse de jeu, à vérifier.
+# Section de pont flottant (D-01) : six PFM, soixante mètres de pont, et le VT4 du chef de section. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "section"
-membres = ["chef-de-section", "pfm", "pfm", "pfm", "pfm", "pfm", "pfm"]
+membres = ["chef-de-section", "vt4", "pfm", "pfm", "pfm", "pfm", "pfm", "pfm"]
 ecart = 60.0

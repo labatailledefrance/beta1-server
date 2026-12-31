@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Compagnie d'infanterie sur camions (D-01) : 95 hommes, 6 véhicules, une place pour chacun.
+# La compagnie d'infanterie à pied, ses sections sur camions : son commandement et sa mitrailleuse montent dans les places qui
+# leur restent. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = [
+  "commandant-d-unite",
+  "operateur-radio-jtac",
+  "infirmier",
+  "infirmier",
+  "tireur-de-precision",
+  "tireur-de-precision",
+]
+subordonnees = [{ formation = "section-infanterie-camions", nombre = 3 }, { formation = "equipe-mitrailleuse" }]
+ecart = 120.0

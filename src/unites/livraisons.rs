@@ -1,6 +1,6 @@
 //! Livraisons des véhicules logistiques (D-03), étape par étape : porter une ressource d'un dépôt
-//! à un autre lieu ([`charger`]), tenir un groupe ravitaillé ([`ravitailler`]), approvisionner des
-//! chantiers ([`manutention::approvisionner`]). La manutention elle-même est à la logistique
+//! à un autre lieu ([`charger`]), vider sa cargaison ([`decharger`]), tenir un groupe ravitaillé ([`ravitailler`]),
+//! approvisionner des chantiers ([`manutention::approvisionner`]). La manutention elle-même est à la logistique
 //! ([`crate::logistique`]), qui annonce la fin d'une étape ([`EtapeFinie`]).
 
 use std::collections::BTreeSet;
@@ -13,8 +13,8 @@ use beta1_common::protocol::Destination;
 use super::combat::Feu;
 use super::manutention::{self, besoins_des_membres, but_d_escorte};
 use super::{
-    ARRIVEE_UNITE, Etape, EtapeRavitaillement, Mobile, Ordre, PERIODE_CHANTIER, SUIVRE_UNITE, Trajet, Unite, au_depot,
-    sans_chemin, trajet_fini,
+    ARRIVEE_UNITE, Etape, EtapeRavitaillement, EtapeTravail, Mobile, Ordre, PERIODE_CHANTIER, SUIVRE_UNITE, Trajet,
+    Unite, au_depot, sans_chemin, trajet_fini,
 };
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
@@ -93,7 +93,13 @@ pub(super) fn suivre(
     let mut liste: Vec<_> = unites
         .iter_mut()
         .filter(|(.., o)| {
-            matches!(**o, Ordre::Charger { .. } | Ordre::Ravitailler { .. } | Ordre::Approvisionner { .. })
+            matches!(
+                **o,
+                Ordre::Charger { .. }
+                    | Ordre::Decharger { .. }
+                    | Ordre::Ravitailler { .. }
+                    | Ordre::Approvisionner { .. }
+            )
         })
         .collect();
     if liste.is_empty() {
@@ -113,6 +119,7 @@ pub(super) fn suivre(
         let vehicule = (u, m, trajet);
         let suite = match *ordre {
             o @ Ordre::Charger { .. } => charger(&vue, vehicule, o),
+            o @ Ordre::Decharger { .. } => decharger(&vue, vehicule, o),
             o @ Ordre::Ravitailler { .. } => ravitailler(&vue, vehicule, o),
             o => {
                 let lus = (&depots, &chantiers);
@@ -162,6 +169,23 @@ fn charger(vue: &Vue, vehicule: Vehicule, ordre: Ordre) -> Option<Ordre> {
         },
         (Etape::Dechargement, _) if fin => Ordre::Tenir,
         _ => return None,
+    };
+    Some(suite)
+}
+
+/// Suite d'un ordre [`Ordre::Decharger`] ; `None` : il continue ce qu'il fait. Arrivé, il décharge ; vide, il tient.
+fn decharger(vue: &Vue, vehicule: Vehicule, ordre: Ordre) -> Option<Ordre> {
+    let Ordre::Decharger { vers, etape, but, depuis } = ordre else { return None };
+    let (u, _, trajet) = vehicule;
+    let suite = match (etape, but, vue.position(vers)) {
+        (EtapeTravail::Travail, ..) if !vue.finies.contains(&(u.numero, depuis)) => return None,
+        (EtapeTravail::EnRoute, Some(but), Some(lieu)) if !sans_chemin(trajet, but) => {
+            if !vue.arrive(vehicule, vers, lieu, but) {
+                return None;
+            }
+            Ordre::Decharger { vers, etape: EtapeTravail::Travail, but: None, depuis }
+        }
+        _ => Ordre::Tenir,
     };
     Some(suite)
 }

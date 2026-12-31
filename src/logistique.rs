@@ -17,7 +17,7 @@
 //!   et le déchargement en B, au débit de manutention du véhicule, puis un
 //!   [`EtapeFinie`]. Décharger auprès d'une unité, c'est s'arrêter près d'elle : le
 //!   véhicule la ravitaille ensuite en dépôt mobile. Sans destination, l'ordre finit au
-//!   chargement : il garde tout à bord.
+//!   chargement : il garde tout à bord, jusqu'à un ordre `Decharger`, qui vide sa cargaison.
 //!
 //! - **Approvisionnement des chantiers** ([`chantiers`], ordre permanent `Approvisionner`, D-03).
 //!
@@ -47,12 +47,12 @@ use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::protocol::Destination;
 
 use crate::aeronefs::navette::{EtapeRotation, NavetteLargage};
-use crate::aeronefs::{Aeronef, MissionFret, Vol};
+use crate::aeronefs::{Aeronef, MissionFret, Prise, Vol};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::lieux::Lieux;
-use crate::unites::{Etape, EtapeAppro, EtapeRavitaillement, Mobile, Ordre, Unite};
+use crate::unites::{Etape, EtapeAppro, EtapeRavitaillement, EtapeTravail, Mobile, Ordre, Unite};
 
 mod batis;
 pub mod chantiers;
@@ -725,6 +725,7 @@ fn manutentionner(
             matches!(
                 o,
                 Ordre::Charger { etape: Etape::Chargement | Etape::Dechargement, .. }
+                    | Ordre::Decharger { etape: EtapeTravail::Travail, .. }
                     | Ordre::Ravitailler { etape: EtapeRavitaillement::Chargement, .. }
                     | Ordre::Approvisionner { etape: EtapeAppro::Chargement | EtapeAppro::Dechargement, .. }
             )
@@ -773,8 +774,12 @@ fn manutentionner(
             charger_dotation(&mut ctx, (u.numero, m.pos), &f, c, (depot, depuis), &voulu);
             continue;
         }
-        let Ordre::Charger { depot, ressource, quantite, vers, etape, depuis, navette, .. } = **ordre else { continue };
         let Some(f) = fret(ctx.catalogue, u) else { continue };
+        if let Ordre::Decharger { vers, depuis, .. } = **ordre {
+            tout_decharger(&mut ctx, ("véhicule", u.numero), m.pos, &f, c, (vers, depuis, true));
+            continue;
+        }
+        let Ordre::Charger { depot, ressource, quantite, vers, etape, depuis, navette, .. } = **ordre else { continue };
         let travail = Travail { depot, ressource, quantite, vers, etape, depuis, navette, mobile: true };
         manutention(&mut ctx, ("véhicule", u.numero), m.pos, &f, c, travail);
     }
@@ -786,18 +791,14 @@ fn manutentionner(
             charger_plateformes(&mut ctx, (a.numero, vol.pos), &f, l.charge, c, r);
             continue;
         }
-        let Some(mi) = mission.0 else { continue };
-        let travail = Travail {
-            depot: mi.depot,
-            ressource: mi.ressource,
-            quantite: mi.quantite,
-            vers: mi.vers,
-            etape: mi.etape,
-            depuis: mi.depuis,
-            navette: false,
-            mobile: false,
+        let (qui, Some(mi)) = (("aéronef", a.numero), mission.0) else { continue };
+        let Some(Prise { depot, ressource, quantite }) = mi.prise else {
+            tout_decharger(&mut ctx, qui, vol.pos, &f, c, (mi.vers, mi.depuis, false));
+            continue;
         };
-        manutention(&mut ctx, ("aéronef", a.numero), vol.pos, &f, c, travail);
+        let (vers, etape, depuis) = (mi.vers, mi.etape, mi.depuis);
+        let travail = Travail { depot, ressource, quantite, vers, etape, depuis, navette: false, mobile: false };
+        manutention(&mut ctx, qui, vol.pos, &f, c, travail);
     }
     finies.write_batch(fins);
     for d in nouveaux {
@@ -868,7 +869,10 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
     c.commencer(depuis);
     let finie = match travail.etape {
         Etape::Chargement => charger(ctx, qui, pos, f, c, travail),
-        Etape::Dechargement => decharger(ctx, qui, pos, f, c, travail),
+        Etape::Dechargement => {
+            let Travail { ressource, vers, navette, mobile, .. } = travail;
+            decharger(ctx, qui, pos, f, c, Dechargement { ressource, vers, navette, mobile })
+        }
         Etape::VersA | Etape::VersB => false,
     };
     if finie {
@@ -918,9 +922,41 @@ fn charger(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut Car
     finie
 }
 
+/// Un tick d'un ordre `Decharger` (D-03) : le porteur `qui` (en `pos`, `mobile` comme dans [`Travail`]) pose en `vers`
+/// tout ce qu'il a à bord, une ressource après l'autre ; [`EtapeFinie`] quand il est vide.
+fn tout_decharger(
+    ctx: &mut Contexte,
+    qui: (&str, u32),
+    pos: Pos,
+    f: &Fret,
+    c: &mut Cargaison,
+    (vers, depuis, mobile): (Destination, u64, bool),
+) {
+    // Ses conteneurs d'abord : ce qu'ils contiennent n'est pas dans ses lots.
+    let suivante = |c: &Cargaison| {
+        let en_conteneur = c.stock.conteneurs.iter().flat_map(|k| k.contenu.iter().copied());
+        en_conteneur.chain(c.tout()).find(|x| x.1 > VIDE).map(|x| x.0)
+    };
+    c.commencer(depuis);
+    if let Some(ressource) = suivante(c) {
+        decharger(ctx, qui, pos, f, c, Dechargement { ressource, vers, navette: false, mobile });
+    }
+    if suivante(c).is_none() {
+        ctx.finies.push(EtapeFinie { unite: qui.1, depuis });
+    }
+}
+
+/// Ce qu'un porteur pose, et où ; `navette` et `mobile` : comme dans [`Travail`].
+struct Dechargement {
+    ressource: IdRessource,
+    vers: Destination,
+    navette: bool,
+    mobile: bool,
+}
+
 /// Décharge à destination pendant un tick ; `true` : c'est fini.
-fn decharger(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut Cargaison, travail: Travail) -> bool {
-    let Travail { ressource, vers, navette, mobile, .. } = travail;
+fn decharger(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut Cargaison, quoi: Dechargement) -> bool {
+    let Dechargement { ressource, vers, navette, mobile } = quoi;
     let (quoi, numero) = qui;
     let debits = emballage::debits(ctx.catalogue, f, ressource);
     let pose = match vers {

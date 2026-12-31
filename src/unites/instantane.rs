@@ -93,6 +93,7 @@ sauver_enum!(Ordre {
     RemettreEnRoute { pos, epave, but, travail },
     Poster { construction, but },
     SeRavitailler { depot, but, place },
+    Decharger { vers, etape, but, depuis },
 });
 sauver_enum!(EtapeRavitaillement { Suivre, VersDepot, Chargement });
 

@@ -1820,11 +1820,11 @@ regiment = "rpima-3"
 a_bord = "mont-st-michel"
 
 [[scenario.formations]]
-formation = "regiment-parachutiste"
+formation = "regiment-genie"
 zone = "LAMB93"
 x = 122906.8
 y = 6829360.8
-regiment = "rpima-8"
+regiment = "rgp-17"
 a_bord = "mont-st-michel"
 
 [[scenario.formations]]
@@ -1852,11 +1852,11 @@ regiment = "rap-35"
 a_bord = "armorique"
 
 [[scenario.formations]]
-formation = "regiment-genie"
+formation = "regiment-parachutiste"
 zone = "LAMB93"
 x = 122156.7
 y = 6829190.7
-regiment = "rgp-17"
+regiment = "rpima-8"
 a_bord = "saint-malo"
 
 [[scenario.formations]]
@@ -2060,7 +2060,7 @@ regiment = "reg-2"
 a_bord = "a-nepita"
 
 [[scenario.formations]]
-formation = "regiment-infanterie"
+formation = "regiment-infanterie-camions"
 zone = "LAMB93"
 x = 120526.3
 y = 6825039.9
@@ -2068,7 +2068,7 @@ regiment = "ri-126"
 a_bord = "girolata"
 
 [[scenario.formations]]
-formation = "regiment-infanterie"
+formation = "regiment-infanterie-camions"
 zone = "LAMB93"
 x = 120526.3
 y = 6825039.9

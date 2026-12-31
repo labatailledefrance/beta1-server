@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Section d'infanterie sur camions (D-01) : la section à pied, et deux GBC 180 qui la portent entière.
+# Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "section"
+membres = ["chef-de-section", "fusilier", "gbc-180", "gbc-180"]
+subordonnees = [{ formation = "groupe-de-combat", nombre = 3 }]
+ecart = 40.0

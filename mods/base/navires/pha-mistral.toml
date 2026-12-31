@@ -12,7 +12,7 @@ longueur = 199.0
 largeur = 32.0
 # Environ 450 soldats, et des véhicules dans le garage.
 passagers = 450
-vehicules = 60
+vehicules = 62
 # Radier : deux EDA-R, ou quatre EDA-S ou CTM (compté sans distinguer leur taille).
 embarcations = 4
 # Hôpital de bord, au pont garage ; nombre de lits à vérifier.

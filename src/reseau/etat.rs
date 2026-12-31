@@ -83,6 +83,8 @@ pub const PERIODE_ETAT: u64 = crate::app::fraction(1, 10);
 /// Période au plus courte de ce qui est à bord (ticks) : 2 Hz ; leurs listes changent rarement,
 /// et les unités à bord des navires sont des milliers.
 const PERIODE_BORD: u64 = crate::app::fraction(1, 2);
+/// Période au plus du recalcul de qui est à bord des navires : toute la force y est au départ.
+const PERIODE_BORD_NAVIRES: u64 = crate::app::secondes(2);
 
 /// Un tick où l'état est publié.
 pub fn a_l_etat(tick: Res<Tick>) -> bool {
@@ -138,6 +140,10 @@ pub struct VueBord {
     charges: BTreeMap<u32, (usize, usize)>,
     /// Passagers des véhicules et des aéronefs qui en ont : numéro → unités, croissantes.
     passagers: Arc<BTreeMap<u32, Vec<PassagerVue>>>,
+    /// Ceux des navires et des trains, dans leurs véhicules compris ; refaits quand quelqu'un monte ou descend.
+    des_navires: Arc<BTreeMap<u32, Vec<PassagerVue>>>,
+    /// Quelqu'un est monté ou descendu depuis.
+    navires_sales: bool,
     /// Effectifs au dernier passage : à bord, embarcations, listes de passagers, soutes.
     effectifs: [usize; 4],
     /// Quelque chose a changé depuis le dernier calcul.
@@ -262,7 +268,12 @@ fn voir_bord(
     let change = !(a.is_empty() && b.is_empty() && c.is_empty() && d.is_empty() && e.is_empty());
     let v = &mut *vue;
     v.sale |= change || effectifs != v.effectifs;
+    v.navires_sales |= !a.is_empty() || !c.is_empty() || effectifs != v.effectifs;
     v.effectifs = effectifs;
+    if v.navires_sales && tick.0.is_multiple_of(PERIODE_BORD_NAVIRES) {
+        v.navires_sales = false;
+        v.des_navires = Arc::new(a_bord_des_navires(&a_bord, &listes));
+    }
     if !v.sale || !tick.0.is_multiple_of(PERIODE_BORD) {
         return;
     }
@@ -278,6 +289,29 @@ fn voir_bord(
     if *v.passagers != passagers {
         v.passagers = Arc::new(passagers);
     }
+}
+
+/// Unités à bord de chaque navire et de chaque train, numéros croissants : les siennes, et les passagers des véhicules qu'il
+/// porte.
+fn a_bord_des_navires(
+    a_bord: &Query<(&Unite, &ABord, Option<&Sante>)>,
+    listes: &Query<(&Unite, &Passagers)>,
+) -> BTreeMap<u32, Vec<PassagerVue>> {
+    // Véhicules, et ce qui porte ceux qui ont des passagers.
+    let vehicules: BTreeSet<u32> = listes.iter().map(|(u, _)| u.numero).collect();
+    let occupes: BTreeSet<u32> = listes.iter().filter(|(_, p)| !p.liste.is_empty()).map(|(u, _)| u.numero).collect();
+    let embarques: BTreeMap<u32, u32> =
+        a_bord.iter().filter(|(u, ..)| occupes.contains(&u.numero)).map(|(u, b, _)| (u.numero, b.vehicule)).collect();
+    let mut tous: Vec<(u32, PassagerVue)> = a_bord
+        .iter()
+        .filter_map(|(u, b, s)| {
+            let porteur = if vehicules.contains(&b.vehicule) { *embarques.get(&b.vehicule)? } else { b.vehicule };
+            Some((porteur, PassagerVue { numero: u.numero, genre: u.genre.0, etat: s.map_or(0, Sante::drapeaux) }))
+        })
+        .collect();
+    tous.sort_unstable_by_key(|(porteur, p)| (*porteur, p.numero));
+    let par_porteur = tous.chunk_by(|x, y| x.0 == y.0);
+    par_porteur.map(|v| (v[0].0, v.iter().take(MAX_PASSAGERS_VUS).map(|x| x.1).collect())).collect()
 }
 
 /// Passagers des véhicules et des aéronefs qui en ont : numéro → unités à bord, croissantes.
@@ -735,6 +769,7 @@ fn broadcast_state(
         cargaisons: logistique.cargaisons.clone(),
         embarques: logistique.embarques.clone(),
         passagers: bord.passagers.clone(),
+        des_navires: bord.des_navires.clone(),
         alertes: v.alertes.clone(),
         organigramme: organigramme.0.clone(),
         actions: actions.0.clone(),

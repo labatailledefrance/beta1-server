@@ -47,7 +47,7 @@ zone = "LAMB93"
 x = 146500.0
 y = 6837650.0
 rayon = 80.0
-stocks = { "rations-de-combat" = 500.0, "f-34" = 100000.0 }
+stocks = { "rations-de-combat" = 500.0, "cartouche-5-56x45" = 5000.0, "f-34" = 100000.0 }
 "#,
     );
     s += &emplacement(146_500.0);
@@ -157,6 +157,42 @@ fn charge_et_garde_tout_a_bord() {
     assert!(v.pos.distance(depart.pos) < 1.0, "il n'a pas bougé");
     assert!((c.quantite(rations) - 200.0).abs() < 0.05, "tout est à bord");
     assert!(depots(&mut a, rations).iter().all(|d| !d.3), "rien au sol");
+}
+
+/// Décharger est un ordre à part : il pose là où on le lui dit tout ce qu'il a, une ressource après l'autre.
+#[test]
+fn decharge_tout_ce_qu_il_a_sur_ordre() {
+    let mut a = monde();
+    let (rations, cartouches) = (ressource(&a, "rations-de-combat"), ressource(&a, "cartouche-5-56x45"));
+    let (n, depart, ..) = a400m(&mut a);
+    let depot = depots(&mut a, rations)[0].0;
+    let ordonner = |a: &mut App, consigne| {
+        a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![n], consigne });
+        app::avancer_de(a, 5);
+    };
+    // Vide, il n'a rien à décharger.
+    let arrivee = Pos { tile: T2, local: [0.0, 140.0] };
+    ordonner(&mut a, Consigne::Decharger { vers: Destination::Point(arrivee) });
+    assert_eq!((a400m(&mut a).3, a400m(&mut a).4.0), (OrdreVol::Tenir, None));
+    for (r, quantite) in [(rations, 200.0), (cartouches, 1000.0)] {
+        ordonner(
+            &mut a,
+            Consigne::Charger { depot, ressource: r.0, quantite, vers: Destination::ABord, navette: false },
+        );
+        jusqu_a(&mut a, 4000, |a| a400m(a).4.0.is_none());
+        assert!((a400m(&mut a).5.quantite(r) - quantite).abs() < 0.5, "chargé, à bord");
+    }
+    assert!(a400m(&mut a).1.pos.distance(depart.pos) < 1.0, "charger ne le fait pas partir");
+    ordonner(&mut a, Consigne::Decharger { vers: Destination::Point(arrivee) });
+    jusqu_a(&mut a, 60_000, |a| a400m(a).4.0.is_none());
+    let (_, v, _, o, _, c) = a400m(&mut a);
+    assert_eq!((v.pos.tile, v.phase, o), (T2, PhaseVol::Pose, OrdreVol::Tenir));
+    assert!(c.tout().iter().all(|x| x.1 <= 0.05), "soute vide : {:?}", c.tout());
+    app::avancer_de(&mut a, 2);
+    for (r, quantite) in [(rations, 200.0), (cartouches, 1000.0)] {
+        let sol: Vec<_> = depots(&mut a, r).into_iter().filter(|d| d.3 && d.2 > 0.0).collect();
+        assert!(sol.len() == 1 && (sol[0].2 - quantite).abs() < 0.5, "{sol:?}");
+    }
 }
 
 #[test]

@@ -937,4 +937,9 @@ fn passagers_envoyes_quand_ils_changent() {
     // Plus suivi, puis suivi de nouveau : renvoyé.
     assert_eq!(passagers_vus(&inst(vec![p(1)]), &[9], &mut envoyes), None);
     assert_eq!(passagers_vus(&inst(vec![p(1)]), &[5], &mut envoyes), attendu(vec![p(1)]));
+    // Un navire suivi, de même.
+    let navire =
+        Instantane { tick: 40, des_navires: Arc::new(BTreeMap::from([(5, vec![p(3)])])), ..Default::default() };
+    assert_eq!(passagers_vus(&navire, &[5], &mut envoyes), attendu(vec![p(3)]));
+    assert_eq!(passagers_vus(&navire, &[5], &mut envoyes), None);
 }

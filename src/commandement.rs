@@ -15,6 +15,8 @@
 //! - `Rejoindre` : ses subordonnées prennent chacune leur place d'un **dispositif** autour du
 //!   point, face à la direction de la marche ([`dispositif`]), et ainsi de suite jusqu'aux
 //!   groupes, dont les membres se forment comme d'habitude ([`crate::unites`]) ;
+//! - `Former` : tous ses groupes se rangent ensemble autour du point, dans la disposition choisie ([`serrer`]) ;
+//! - `Monter` : ses hommes à pied vont chacun à une place de ses véhicules ([`montee`]) ;
 //! - `Construire` : les chantiers sont posés une fois, toutes ses unités vont les bâtir ;
 //! - le reste : toutes ses unités reçoivent la consigne telle quelle, et chacune l'applique ou
 //!   l'ignore selon ce qu'elle sait faire.
@@ -57,7 +59,7 @@ use bevy::prelude::*;
 use beta1_common::catalogue::{Echelon, GroupeInitial, IdFormation, IdRegiment, Scenario};
 use beta1_common::formation::{NORD, deploiement, dispositif};
 use beta1_common::geo::{Pos, cap_octet};
-use beta1_common::protocol::{Consigne, FormationVue, Liaison, Plages};
+use beta1_common::protocol::{Consigne, Disposition, FormationVue, Liaison, Plages};
 
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
@@ -67,8 +69,10 @@ use crate::unites::{ABord, Deceder, FinInstruction, Mobile, OrdreJoueur, Recepti
 pub mod constitues;
 mod decomposition;
 mod levees;
+mod montee;
 pub mod ouverture;
 pub mod parcours;
+mod serrer;
 
 use constitues::{Appartenance, Constitues};
 use ouverture::{Ouverture, Posees};
@@ -129,6 +133,8 @@ pub struct Formation {
     pub ecart: f32,
     /// Places de son dispositif, au dernier `Rejoindre` : ses subordonnées qui avaient encore quelqu'un.
     pub places: u16,
+    /// Ce dispositif, ou la disposition serrée de son dernier déplacement ([`serrer`]).
+    pub disposition: Disposition,
     /// Consigne en cours (état désiré).
     pub consigne: Consigne,
     /// Cap de son dispositif (1/256 de tour depuis l'est), fixé à l'ordre.
@@ -153,6 +159,7 @@ impl Formation {
             regiment: None,
             ecart,
             places: 0,
+            disposition: Disposition::Etendue,
             consigne: Consigne::Tenir,
             cap: NORD,
             propre: false,
@@ -171,6 +178,7 @@ crate::etat::format::sauver_struct!(Formation {
     regiment,
     ecart,
     places,
+    disposition,
     consigne,
     cap,
     propre,
@@ -202,6 +210,7 @@ pub fn durable(c: &Consigne) -> bool {
     match c {
         Consigne::Tenir
         | Consigne::Rejoindre { .. }
+        | Consigne::Former { .. }
         | Consigne::Entrer { .. }
         | Consigne::Poster { .. }
         | Consigne::Patrouiller(_)
@@ -220,6 +229,8 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Rembarquer { .. }
         | Consigne::Reprendre { .. }
         | Consigne::Debarquer
+        | Consigne::Monter
+        | Consigne::Decharger { .. }
         | Consigne::Frapper { .. }
         | Consigne::Construire { .. }
         | Consigne::Demonter { .. }
@@ -246,6 +257,18 @@ pub fn durable(c: &Consigne) -> bool {
 /// Cap (1/256 de tour depuis l'est) du vecteur `v` ; `None` s'il est trop court pour en avoir un.
 fn cap_de(v: [f32; 2]) -> Option<u8> {
     (v[0].hypot(v[1]) >= 1.0).then(|| cap_octet(v[1].atan2(v[0])))
+}
+
+/// Cap de la marche des unités `marche` vers `but` : du centre de celles qui sont au sol, dont on a la position.
+fn cap_de_marche(marche: impl Iterator<Item = u32>, positions: &BTreeMap<u32, Pos>, but: Pos) -> Option<u8> {
+    let au_sol: Vec<Pos> = marche.filter_map(|u| positions.get(&u).copied()).collect();
+    let premiere = *au_sol.first()?;
+    let k = au_sol.len() as f32;
+    let moyenne = au_sol.iter().fold([0.0f32; 2], |m, &p| {
+        let v = premiere.vector_to(p);
+        [m[0] + v[0] / k, m[1] + v[1] / k]
+    });
+    cap_de(premiere.offset(moyenne).vector_to(but))
 }
 
 /// Organigramme du départ d'un scénario et groupes à déployer : (formation, groupe). Les groupes
@@ -388,6 +411,11 @@ impl Organigramme {
         self.formations.get(&n).and_then(|f| f.regiment)
     }
 
+    /// Disposition du dernier déplacement de `n`.
+    pub fn disposition(&self, n: u32) -> Disposition {
+        self.formations.get(&n).map_or(Disposition::Etendue, |f| f.disposition)
+    }
+
     /// L'unité, le navire ou l'aéronef suit son chef : il n'a pas reçu d'ordre à lui.
     pub fn suit(&self, numero: u32) -> bool {
         !self.propres.contains(&numero)
@@ -458,22 +486,14 @@ impl Organigramme {
         sortie: &mut Vec<(Vec<u32>, Consigne)>,
     ) {
         match consigne {
-            Consigne::Rejoindre { but } => {
-                // Face à la marche : du centre de ses unités au sol vers le but.
-                let au_sol: Vec<Pos> =
-                    self.unites(n, membres).iter().filter_map(|u| positions.get(u).copied()).collect();
-                let cap = au_sol.first().and_then(|&a| {
-                    let k = au_sol.len() as f32;
-                    let moy = au_sol.iter().fold([0.0f32; 2], |m, &p| {
-                        let v = a.vector_to(p);
-                        [m[0] + v[0] / k, m[1] + v[1] / k]
-                    });
-                    cap_de(a.offset(moy).vector_to(*but))
-                });
+            // Une disposition serrée demande de connaître les véhicules : [`Self::serrer`], avant d'en arriver là.
+            Consigne::Rejoindre { but } | Consigne::Former { but, .. } => {
+                // Face à la marche.
+                let cap = cap_de_marche(self.unites(n, membres).into_iter(), positions, *but);
                 let cap = cap.unwrap_or_else(|| self.formations.get(&n).map_or(NORD, |f| f.cap));
                 self.repartir(n, *but, cap, tick, membres, sortie);
             }
-            Consigne::Detacher | Consigne::Rattacher { .. } | Consigne::Tirer(_) => {}
+            Consigne::Detacher | Consigne::Rattacher { .. } | Consigne::Tirer(_) | Consigne::Monter => {}
             // Une navette est l'ordre d'engins de débarquement ou d'avions, pas d'une formation à terre.
             Consigne::NavetteLargage { .. } | Consigne::Transborder { .. }
                 if self.formations.get(&n).is_none_or(|f| f.echelon.a_terre()) => {}
@@ -520,6 +540,7 @@ impl Organigramme {
         f.cap = cap;
         f.depuis = tick;
         f.places = vivantes.len() as u16;
+        f.disposition = Disposition::Etendue;
         let (commandement, places) = dispositif(but, cap, f.ecart, vivantes.len());
         let mut directs = self.directs(n, membres);
         if !directs.is_empty() {
@@ -541,7 +562,7 @@ impl Organigramme {
 
     /// Place du commandement (membres directs) de `n` pour sa consigne `Rejoindre` vers `but`.
     fn place_commandement(&self, n: u32, but: Pos, membres: &Membres) -> Pos {
-        let Some(f) = self.formations.get(&n) else { return but };
+        let Some(f) = self.formations.get(&n).filter(|f| f.disposition == Disposition::Etendue) else { return but };
         dispositif(but, f.cap, f.ecart, self.vivantes(n, membres).len()).0
     }
 
@@ -551,6 +572,7 @@ impl Organigramme {
         let vivante = |s: &u32| self.sous(*s).into_iter().any(&peuplee);
         let desserree = |f: &Formation| {
             matches!(f.consigne, Consigne::Rejoindre { .. })
+                && f.disposition == Disposition::Etendue
                 && !f.dissoute
                 && f.subordonnees.iter().filter(|s| vivante(s)).count() != usize::from(f.places)
         };

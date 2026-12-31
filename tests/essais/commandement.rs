@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use crate::commun;
 use beta1_common::catalogue::{Echelon, FormationInitiale};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, Parcours};
+use beta1_common::protocol::{Consigne, Disposition, Parcours};
 use beta1_server::aeronefs::{Aeronef, OrdreVol};
 use beta1_server::app::{self, Monde, secondes};
 use beta1_server::catalogue::Catalogue;
@@ -14,7 +14,7 @@ use beta1_server::commandement::parcours::{ParcoursSuivis, Suites};
 use beta1_server::commandement::{Cible, OrdreRecu, Organigramme, OrganigrammeVu};
 use beta1_server::navires::{Nage, Navire, OrdreNavire};
 use beta1_server::tiles::Donnees;
-use beta1_server::unites::{DELAI_CHEMIN, MAX_LANCEMENTS, Ordre, Trajet, Unite};
+use beta1_server::unites::{ABord, DELAI_CHEMIN, MAX_LANCEMENTS, Ordre, Trajet, Unite};
 
 /// Tiles d'essai (Saint-Martin, à Brest), et sa voisine à l'est.
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -150,6 +150,66 @@ fn ordre_a_la_compagnie_decompose_par_le_chef() {
     let o = a.world().resource::<Organigramme>();
     assert!(o.formations[&0].propre);
     assert!(!o.formations[&5].propre && matches!(o.formations[&5].consigne, Consigne::Rejoindre { .. }));
+}
+
+/// Groupée, la compagnie tient autour du but au lieu de s'étaler ; ses pertes ne la font pas bouger, et un parcours la garde
+/// ainsi, jusqu'à un ordre de rejoindre ordinaire.
+#[test]
+fn une_disposition_choisie_serre_la_compagnie() {
+    let mut a = monde(1);
+    let p = CENTRE.offset([0.0, 400.0]);
+    let etalement = |a: &mut App, p: Pos| {
+        let distances = unites(a).iter().map(|(_, o)| but(o).distance(p)).collect::<Vec<_>>();
+        distances.into_iter().fold(0.0f32, f32::max)
+    };
+    ordonner(&mut a, Cible::Formation(0), Consigne::Rejoindre { but: p });
+    let reglementaire = etalement(&mut a, p);
+    ordonner(&mut a, Cible::Formation(0), Consigne::Former { but: p, disposition: Disposition::Groupee });
+    let groupee = etalement(&mut a, p);
+    assert!(groupee < 130.0 && groupee < reglementaire, "{groupee} m, {reglementaire} m en dispositif");
+    // Chaque groupe garde sa place à lui.
+    let milieux: Vec<Pos> = (2..13).filter(|g| ![5, 9].contains(g)).map(|g| milieu_des_buts(&mut a, g, p)).collect();
+    for (k, m) in milieux.iter().enumerate() {
+        assert!(milieux[..k].iter().all(|autre| autre.distance(*m) > 20.0), "{milieux:?}");
+    }
+    let mut q = a.world_mut().query::<(Entity, &Unite)>();
+    let perdus: Vec<Entity> = q.iter(a.world()).filter(|(_, u)| u.formation == 3).map(|(e, _)| e).collect();
+    for e in perdus {
+        a.world_mut().despawn(e);
+    }
+    app::avancer_de(&mut a, secondes(1) + 2);
+    assert_eq!(milieu_des_buts(&mut a, 7, p), milieux[4], "personne ne bouge");
+    let points = vec![p.offset([0.0, -100.0]), p];
+    ordonner(&mut a, Cible::Formation(0), Consigne::Parcourir(Parcours { points: points.clone(), boucle: false }));
+    assert!(etalement(&mut a, points[0]) < 130.0, "le parcours garde la disposition");
+    ordonner(&mut a, Cible::Formation(0), Consigne::Rejoindre { but: p });
+    assert!(etalement(&mut a, p) > 130.0, "un ordre ordinaire rend le dispositif");
+}
+
+/// Toute une compagnie sur camions monte à bord d'un seul ordre : chacun y a sa place, et y reste en route.
+#[test]
+fn une_compagnie_monte_dans_ses_vehicules() {
+    let mut a = app::app(depart("compagnie-infanterie-camions"), 1, false);
+    app::avancer_de(&mut a, 40);
+    let c = commun::base();
+    let a_pied = |a: &mut App| {
+        let mut q = a.world_mut().query_filtered::<&Unite, Without<ABord>>();
+        q.iter(a.world()).filter(|u| !c.est_vehicule(u.genre)).count()
+    };
+    assert_eq!(a_pied(&mut a), 95);
+    ordonner(&mut a, Cible::Formation(0), Consigne::Monter);
+    let vont = unites(&mut a).iter().filter(|(_, o)| matches!(o, Ordre::Embarquer { .. })).count();
+    assert_eq!(vont, 95, "une place pour chacun");
+    for _ in 0..60 {
+        app::avancer_de(&mut a, secondes(5));
+        if a_pied(&mut a) == 0 {
+            break;
+        }
+    }
+    assert_eq!(a_pied(&mut a), 0, "tous à bord");
+    ordonner(&mut a, Cible::Formation(0), Consigne::Former { but: CENTRE, disposition: Disposition::Colonne });
+    app::avancer_de(&mut a, secondes(10));
+    assert_eq!(a_pied(&mut a), 0, "ils restent à bord");
 }
 
 /// Un groupe anéanti laisse un trou dans sa section : les autres se resserrent autour du même but, sans nouvel ordre.

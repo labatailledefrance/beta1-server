@@ -299,8 +299,8 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "beta1-common"
-version = "0.173.0"
-source = "git+https://github.com/labatailledefrance/beta1-common?tag=v0.173.0#18a396c59fc4eefa7575c018cf5a67b1d27e673f"
+version = "0.174.0"
+source = "git+https://github.com/labatailledefrance/beta1-common?tag=v0.174.0#e5902fb4602e6003d79c0564e3ad9e51f7396495"
 dependencies = [
  "blake3",
  "libm",
@@ -309,8 +309,8 @@ dependencies = [
 
 [[package]]
 name = "beta1-mods"
-version = "0.173.0"
-source = "git+https://github.com/labatailledefrance/beta1-common?tag=v0.173.0#18a396c59fc4eefa7575c018cf5a67b1d27e673f"
+version = "0.174.0"
+source = "git+https://github.com/labatailledefrance/beta1-common?tag=v0.174.0#e5902fb4602e6003d79c0564e3ad9e51f7396495"
 dependencies = [
  "beta1-common",
  "schemars",

@@ -489,6 +489,32 @@ fn charger_et_garder_a_bord() {
     assert!(depots(&mut a).iter().all(|d| !d.sol), "rien au sol");
 }
 
+/// Décharger, à part de charger : au point visé, tout ce que le camion a, dans un dépôt au sol.
+#[test]
+fn decharger_toute_la_cargaison() {
+    let mut a = monde(1);
+    let (cartouches, f34) = (ressource(&a, "cartouche-5-56x45"), ressource(&a, "f-34"));
+    for (r, quantite) in [(cartouches, 1000.0), (f34, 100.0)] {
+        let vers = Destination::ABord;
+        let consigne = Consigne::Charger { depot: 0, ressource: r.0, quantite, vers, navette: false };
+        ordonner(&mut a, vec![GBC], consigne);
+        jusqu_a(&mut a, 6000, |a| matches!(ordre(a, GBC), Ordre::Charger { etape: Etape::Chargement, .. }));
+        jusqu_a(&mut a, 2000, |a| ordre(a, GBC) == Ordre::Tenir);
+    }
+    let point = Pos { tile: T, local: [0.0, 200.0] };
+    ordonner(&mut a, vec![GBC], Consigne::Decharger { vers: Destination::Point(point) });
+    app::avancer_de(&mut a, 1);
+    assert!(matches!(ordre(&mut a, GBC), Ordre::Decharger { .. }));
+    jusqu_a(&mut a, 8000, |a| ordre(a, GBC) == Ordre::Tenir);
+    app::avancer_de(&mut a, 2);
+    assert!(cargaison(&mut a).tout().iter().all(|x| x.1 <= 0.01), "plus rien à bord");
+    let sol: Vec<Depot> = depots(&mut a).into_iter().filter(|d| d.sol).collect();
+    assert_eq!(sol.len(), 1, "un seul dépôt au sol");
+    assert!(sol[0].pos.distance(point) < 20.0);
+    // Le camion a pu refaire son plein au passage.
+    assert!((sol[0].quantite(cartouches) - 1000.0).abs() < 0.5 && sol[0].quantite(f34) > 80.0, "{:?}", sol[0]);
+}
+
 /// Navette (ordre permanent) : le camion enchaîne les tours du dépôt au point de déchargement.
 #[test]
 fn navette_vers_un_point() {
