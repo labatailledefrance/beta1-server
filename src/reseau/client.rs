@@ -226,7 +226,7 @@ impl Client {
         if part.lointain {
             autres.extend(encoder(self.lointain(inst, vue.0, shared)));
             // Positions : le même message pour tous, encodé une fois.
-            autres.extend(inst.positions.clone());
+            autres.extend(inst.positions());
         }
         // Les zombies en dernier : ils prennent ce qui reste du débit visé.
         let b = budgets();

@@ -25,12 +25,14 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 
+use bevy::ecs::batching::BatchingStrategy;
 use bevy::prelude::*;
+use bevy::utils::Parallel;
 
 use beta1_common::geo::Pos;
 
 use super::colonne::{Colonne, FREINAGE, Gabarit};
-use super::evitement::{ARRET, DEVANT, Index, MARGE, Obstacle, arretes, distance_segment, norme, point_a};
+use super::evitement::{ARRET, DEVANT, Index, LOT, MARGE, Obstacle, distance_segment, norme, point_a, ranger};
 use super::{Attelages, AuSol, Intention, Mobile, PASSAGE, Trajet, Unite, praticable, vers};
 use crate::app::DT;
 use crate::catalogue::Catalogue;
@@ -490,17 +492,22 @@ pub(super) fn regler(
     (actives, tiles): (Res<TilesActives>, Query<&TileActive>),
     mut unites: Query<Roulant, AuSol>,
 ) {
-    let mut marche: Vec<EnMarche> = unites
-        .iter()
-        .filter(|(u, m, _, t, i, _)| {
+    let lots = || BatchingStrategy::new().min_batch_size(LOT);
+    let mut releves = Parallel::<(Vec<EnMarche>, Vec<Obstacle>)>::default();
+    unites.par_iter().batching_strategy(lots()).for_each_init(
+        || releves.borrow_local_mut(),
+        |releves, (u, m, c, t, i, _)| {
+            let Some(gabarit) = attelages.gabarit(&catalogue, u) else { return };
+            releves.1.extend(Obstacle::arrete(&catalogue, u, m, c));
             let en_route = norme(m.vitesse) >= ARRET || i.vitesse != [0.0; 2];
-            en_route && !t.pas.is_empty() && !attelages.est_remorquee(u.numero)
-        })
-        .filter_map(|(u, m, c, t, i, _)| Some(EnMarche::new(u, m, c, t, i, attelages.gabarit(&catalogue, u)?)))
-        .collect();
-    marche.sort_unstable_by_key(|x| x.unite);
+            if en_route && !t.pas.is_empty() && !attelages.est_remorquee(u.numero) {
+                releves.0.push(EnMarche::new(u, m, c, t, i, gabarit));
+            }
+        },
+    );
+    let marche = ranger(releves.iter_mut().map(|r| std::mem::take(&mut r.0)), |x| x.unite);
+    let gares = ranger(releves.iter_mut().map(|r| std::mem::take(&mut r.1)), |x| x.unite);
     let index = Index::new(&marche, |x| x.pos);
-    let gares = arretes(&catalogue, unites.iter().map(|(u, m, c, ..)| (u, m, c)));
     let trafic = Trafic {
         index: &index,
         loin: &Index::par(CELLULE_LOIN, &marche, |x| x.pos),
@@ -512,8 +519,8 @@ pub(super) fn regler(
     let conduites: BTreeMap<u32, Conduite> = decisions.into_iter().map(|(x, c)| (x.unite, c)).collect();
     // Une garnison a des milliers de fantassins : une case à regarder pour chacun, pas ses alentours.
     let menacees = cases_menacees(marche.iter().filter(|v| v.roule()).map(|v| v.pos));
-    for (u, m, _, mut trajet, mut intention, sante) in &mut unites {
-        let Some(t) = catalogue.unite(u.genre) else { continue };
+    unites.par_iter_mut().batching_strategy(lots()).for_each(|(u, m, _, mut trajet, mut intention, sante)| {
+        let Some(t) = catalogue.unite(u.genre) else { return };
         if t.vehicule.is_none() {
             let vitesse = t.vitesse_course * sante.map_or(1.0, |s| s.vitesse);
             if menacees.contains(&case_roulant(m.pos))
@@ -521,7 +528,7 @@ pub(super) fn regler(
             {
                 intention.vitesse = [d[0] * vitesse, d[1] * vitesse];
             }
-            continue;
+            return;
         }
         // À l'arrêt, il garde son écart : il ne revient à l'axe qu'en roulant.
         let c = conduites.get(&u.numero).copied().unwrap_or(Conduite::LIBRE);
@@ -531,7 +538,7 @@ pub(super) fn regler(
         if c.allure < 1.0 && intention.vitesse != [0.0; 2] {
             intention.vitesse = intention.vitesse.map(|x| x * c.allure);
         }
-    }
+    });
 }
 
 /// Case de [`CASE_ROULANT`] m de `p`.

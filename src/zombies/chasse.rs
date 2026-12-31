@@ -371,11 +371,13 @@ type Relayeur = ([f32; 2], u64, Pos, f32);
 pub fn relayer(tick: Res<Tick>, catalogue: Res<Catalogue>, mut tiles: Query<(&TileActive, &mut Zombies)>) {
     let t = tick.0;
     let relayeur = |zombie: &Zombie| {
+        // Presque tous errent : rien d'autre à lire d'eux.
+        if zombie.etat != Etat::Chasse || !(u64::from(zombie.id) + t).is_multiple_of(2) {
+            return None;
+        }
         let tz = &catalogue.zombies()[zombie.genre.0 as usize];
-        let relaie = zombie.etat == Etat::Chasse
-            && t.saturating_sub(zombie.alerte) <= u64::from(tz.fraicheur_alerte)
-            && (u64::from(zombie.id) + t).is_multiple_of(2);
-        relaie.then_some((zombie.local, zombie.alerte, zombie.but, tz.rayon_relais))
+        let fraiche = t.saturating_sub(zombie.alerte) <= u64::from(tz.fraicheur_alerte);
+        fraiche.then_some((zombie.local, zombie.alerte, zombie.but, tz.rayon_relais))
     };
     let nombre = |x: &(Peuplee, Vec<Relayeur>)| x.0.1.liste.len();
     let mut tiles: Vec<(Peuplee, Vec<Relayeur>)> =
@@ -419,17 +421,20 @@ pub fn relayer(tick: Res<Tick>, catalogue: Res<Catalogue>, mut tiles: Query<(&Ti
             let i0 = ((p[0] + demi) / terrain::CASE).floor() as i32;
             let j0 = ((p[1] + demi) / terrain::CASE).floor() as i32;
             let r = (rayon / terrain::CASE).ceil() as i32;
+            let (i_min, i_max) = ((i0 - r).max(0), (i0 + r).min(g - 1));
+            if i_min > i_max {
+                continue;
+            }
             for j in (j0 - r).max(0)..=(j0 + r).min(g - 1) {
-                for i in (i0 - r).max(0)..=(i0 + r).min(g - 1) {
-                    let c = (j * g + i) as u32;
-                    let d = index.partition_point(|x| x.0 < c);
-                    for &(_, rang) in index[d..].iter().take_while(|x| x.0 == c) {
-                        let v = &z.liste[rang as usize];
-                        let dx = [v.local[0] - p[0], v.local[1] - p[1]];
-                        let proche = dx[0] * dx[0] + dx[1] * dx[1] < rayon * rayon;
-                        if proche && v.alerte + ECART_RELAIS < alerte {
-                            relais.push((rang, alerte, but));
-                        }
+                // Les cases d'une rangée se suivent dans l'index : une recherche pour toutes.
+                let (premiere, derniere) = ((j * g + i_min) as u32, (j * g + i_max) as u32);
+                let d = index.partition_point(|x| x.0 < premiere);
+                for &(_, rang) in index[d..].iter().take_while(|x| x.0 <= derniere) {
+                    let v = &z.liste[rang as usize];
+                    let dx = [v.local[0] - p[0], v.local[1] - p[1]];
+                    let proche = dx[0] * dx[0] + dx[1] * dx[1] < rayon * rayon;
+                    if proche && v.alerte + ECART_RELAIS < alerte {
+                        relais.push((rang, alerte, but));
                     }
                 }
             }

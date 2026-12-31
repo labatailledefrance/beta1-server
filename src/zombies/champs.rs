@@ -40,8 +40,9 @@ use beta1_common::protocol::TICKS_PER_SECOND;
 use beta1_common::tile::sections::GRID;
 
 use self::calcul::calculer;
-use super::{Etat, Zombies};
+use super::{Etat, SUR_PLACE, Zombies};
 use crate::app::Tick;
+use crate::paquets::en_parallele;
 use crate::routes::grille::{Grille, case_globale};
 use crate::tiles::terrain::{self, CASE, P_ZOMBIE};
 use crate::tiles::{TileActive, TilesActives};
@@ -207,6 +208,49 @@ fn lancer(grille: Grille, sources: Vec<[i32; 2]>) -> Receiver<Champ> {
     recu
 }
 
+/// Rend au système, hors de la simulation, la mémoire d'un champ remplacé : un quart de mégaoctet par tile, qu'il met des
+/// millisecondes à reprendre.
+fn liberer(champ: Arc<Champ>) {
+    if champ.pages.is_empty() {
+        return;
+    }
+    let tache = move || {
+        crate::priorite::en_retrait();
+        drop(champ);
+    };
+    // Sans thread, la tâche est lâchée ici, et le champ avec elle.
+    let _ = std::thread::Builder::new().name("champ".into()).spawn(tache);
+}
+
+/// But d'un zombie, et son carré de [`REGROUPEMENT`] cases.
+type But = ([i32; 2], Pos);
+
+/// Buts des zombies dans l'état `etat`, un par carré de [`REGROUPEMENT`] cases : celui du premier, dans l'ordre des tiles
+/// puis des zombies.
+fn buts<'a>(tiles: impl Iterator<Item = &'a Zombies>, etat: Etat) -> BTreeMap<[i32; 2], Pos> {
+    let mut releves: Vec<(&Zombies, Vec<But>)> =
+        tiles.filter(|z| !z.liste.is_empty()).map(|z| (z, Vec::new())).collect();
+    en_parallele(
+        &mut releves,
+        SUR_PLACE,
+        |(z, _)| z.liste.len(),
+        |(z, siens)| {
+            for zombie in z.liste.iter().filter(|z| z.etat == etat) {
+                let carre = case_globale(zombie.but).map(|c| c.div_euclid(REGROUPEMENT));
+                // Une meute court vers la même proie : un but de suite par carré suffit.
+                if siens.last().is_none_or(|x| x.0 != carre) {
+                    siens.push((carre, zombie.but));
+                }
+            }
+        },
+    );
+    let mut buts = BTreeMap::new();
+    for (carre, but) in releves.into_iter().flat_map(|x| x.1) {
+        buts.entry(carre).or_insert(but);
+    }
+    buts
+}
+
 /// Reprend les champs arrivés à leur tick, puis lance ceux de cette période.
 pub fn mettre_a_jour(
     tick: Res<Tick>,
@@ -222,25 +266,14 @@ pub fn mettre_a_jour(
             // Un calcul perdu (thread paniqué) laisse un champ vide : les zombies vont droit.
             let champ = Arc::new(crate::telemetrie::mesurer("champ", || c.recu.recv()).unwrap_or_default());
             champs.sources[k] = c.sources;
-            if k == 0 {
-                champs.chasse = champ;
-            } else {
-                champs.attire = champ;
-            }
+            let remplace = if k == 0 { &mut champs.chasse } else { &mut champs.attire };
+            liberer(std::mem::replace(remplace, champ));
         }
         if t % PERIODE != k as u64 * PERIODE / 2 || champs.en_cours[k].is_some() {
             continue;
         }
         let etat = if k == 0 { Etat::Chasse } else { Etat::Attire };
-        // Buts regroupés, dans l'ordre des tiles puis des zombies : (carré, but).
-        let mut buts: BTreeMap<[i32; 2], Pos> = BTreeMap::new();
-        for &e in actives.0.values() {
-            let Ok((_, z)) = tiles.get(e) else { continue };
-            for zombie in z.liste.iter().filter(|z| z.etat == etat) {
-                let c = case_globale(zombie.but);
-                buts.entry([c[0].div_euclid(REGROUPEMENT), c[1].div_euclid(REGROUPEMENT)]).or_insert(zombie.but);
-            }
-        }
+        let buts = buts(actives.0.values().filter_map(|&e| tiles.get(e).ok()).map(|x| x.1), etat);
         if buts.is_empty() {
             let vide = Arc::new(Champ::default());
             champs.sources[k] = Vec::new();

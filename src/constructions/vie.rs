@@ -4,7 +4,7 @@
 //! ([`frapper`]), sauf un fossé ou un talus ; le feu la vide ([`super::feu`]). Un zombie qui n'a ni vu d'humain ni reçu d'alerte n'y touche pas. À zéro, elle
 //! est détruite avec ce qui est empilé dessus, et ses cases se rouvrent ([`detruire`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
@@ -18,7 +18,7 @@ use crate::etat::Inscrire;
 use crate::explosions::{Eclair, Effets, Explosion, Souffles, perte};
 use crate::incendies::objets::Embrasement;
 use crate::tiles::terrain::case;
-use crate::tiles::{Bloquer, Debloquer, TileActive, TilesActives};
+use crate::tiles::{Bloquer, Debloquer, TileActive, TilesActives, autour};
 use crate::zombies::{Etat, Zombies};
 
 /// Une construction détruite, gardée le temps de son alerte ([`crate::alertes`]).
@@ -118,8 +118,11 @@ fn frapper(
     if frappees.is_empty() {
         return;
     }
-    // Éléments au sol qui ferment chaque case frappée, par numéro croissant.
-    let mut liste: Vec<Mut<Construction>> = constructions.iter_mut().filter(|c| c.batie() && c.niveau == 0).collect();
+    // Éléments au sol qui ferment chaque case frappée, par numéro croissant ; aucun ne déborde au-delà des tiles voisines de
+    // la sienne : les milliers d'autres, dans des bases où personne ne frappe, ne se mesurent pas.
+    let touchees: BTreeSet<TileId> = frappees.keys().flat_map(|k| autour(k.0)).collect();
+    let au_sol = |c: &Mut<Construction>| c.batie() && c.niveau == 0 && touchees.contains(&c.pos.tile);
+    let mut liste: Vec<Mut<Construction>> = constructions.iter_mut().filter(au_sol).collect();
     liste.sort_unstable_by_key(|c| c.numero);
     let mut murs: BTreeMap<(TileId, usize), Vec<(usize, Emprise)>> = BTreeMap::new();
     for (rang, c) in liste.iter().enumerate() {

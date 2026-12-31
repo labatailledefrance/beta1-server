@@ -14,6 +14,9 @@
 pub const CONTROLE: u64 = 1;
 /// Relevé des transports envoyé aux joueurs.
 pub const TRANSPORTS: u64 = 2;
+/// Ce qui est à bord, envoyé aux joueurs : deux fois par seconde, avec les transports puis dix ticks plus tard, loin des
+/// deux ticks les plus chargés.
+pub const BORD: u64 = TRANSPORTS;
 /// Rues sécurisées.
 pub const SECURITE: u64 = 3;
 /// Dépôts et embarqués envoyés aux joueurs.

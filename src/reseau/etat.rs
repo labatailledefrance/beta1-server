@@ -11,7 +11,7 @@
 //! précédent ; un retrait, qui ne laisse pas de trace, se voit à la baisse d'un effectif.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bevy::prelude::*;
 
@@ -26,8 +26,7 @@ use beta1_common::protocol::{
 
 use super::depots::{VueDepots, voir_depots};
 use super::{
-    CorpsVus, Feux, HabitantsVus, Instantane, PERIODE_DENSITES, PERIODE_DEPOTS, ParTile, SharedRes, ZombieInst,
-    densite, ecarts, positions,
+    CorpsVus, Feux, HabitantsVus, Instantane, PERIODE_DENSITES, PERIODE_DEPOTS, ParTile, SharedRes, ZombieInst, ecarts,
 };
 use crate::aeronefs::avion::Avion;
 use crate::aeronefs::entretien::Potentiel;
@@ -272,11 +271,11 @@ fn voir_bord(
     v.sale |= change || effectifs != v.effectifs;
     v.navires_sales |= !a.is_empty() || !c.is_empty() || effectifs != v.effectifs;
     v.effectifs = effectifs;
-    if v.navires_sales && tick.0.is_multiple_of(PERIODE_BORD_NAVIRES) {
+    if v.navires_sales && a_son_tour(tick.0, PERIODE_BORD_NAVIRES, horaire::BORD) {
         v.navires_sales = false;
         v.des_navires = Arc::new(a_bord_des_navires(&a_bord, &listes));
     }
-    if !v.sale || !tick.0.is_multiple_of(PERIODE_BORD) {
+    if !v.sale || !a_son_tour(tick.0, PERIODE_BORD, horaire::BORD) {
         return;
     }
     v.sale = false;
@@ -676,8 +675,8 @@ fn degats_vus(degats: &Degats, gravats: &Gravats, abattis: &Abattis) -> ParTile<
 }
 
 /// L'état : les vues réunies dans l'instantané, avec les zombies des tiles actives, et toutes
-/// les 2 s ([`PERIODE_DENSITES`]) les densités, le feu, les corps, les colons, les positions et les écarts
-/// de population ; publié aux threads des clients.
+/// les 2 s ([`PERIODE_DENSITES`]) le feu, les corps, les colons et les écarts de population, avec les densités et les
+/// positions, que le premier joueur calcule pour tous ; publié aux threads des clients.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn broadcast_state(
     (tick, cadence): (Res<Tick>, Res<crate::app::Cadence>),
@@ -805,11 +804,9 @@ fn broadcast_state(
         drop(mesure);
         inst.corps = corps_vus(&corps, &mut v.corps);
         inst.habitants = habitants_vus(&colonies, &mut v.habitants);
-        inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
-        let mesure = crate::mesure!("etat:positions");
-        inst.positions =
-            Some(positions(tick.0, (&inst.unites, &inst.aeronefs), (&inst.navires, &inst.trains)).encode().into());
-        drop(mesure);
+        // Faites par le premier joueur qui les lit.
+        inst.densites = Some(OnceLock::new());
+        inst.positions = Some(OnceLock::new());
         let _mesure = crate::mesure!("etat:ecarts");
         inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
     }
