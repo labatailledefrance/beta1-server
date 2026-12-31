@@ -12,8 +12,8 @@
 
 /// La vue contrôle : zombies et corps de chaque commune.
 pub const CONTROLE: u64 = 1;
-/// Alertes.
-pub const ALERTES: u64 = 2;
+/// Relevé des transports envoyé aux joueurs.
+pub const TRANSPORTS: u64 = 2;
 /// Rues sécurisées.
 pub const SECURITE: u64 = 3;
 /// Dépôts et embarqués envoyés aux joueurs.
@@ -38,8 +38,8 @@ pub const QUAIS: u64 = 13;
 pub const INSTANTANE: u64 = 14;
 /// Tiles demandées autour des unités.
 pub const TILES: u64 = 15;
-/// Relevé des transports envoyé aux joueurs.
-pub const TRANSPORTS: u64 = 16;
+/// Alertes : tard dans la seconde, pour dire ce qui vient de s'y passer.
+pub const ALERTES: u64 = 16;
 /// Lieux qui ouvrent ou ferment.
 pub const LIEUX: u64 = 17;
 /// Unités prises par la marée.
@@ -57,7 +57,7 @@ mod tests {
     fn chacun_a_son_tick() {
         let mut rangs = [
             CONTROLE,
-            ALERTES,
+            TRANSPORTS,
             SECURITE,
             DEPOTS,
             CHANTIERS,
@@ -70,7 +70,7 @@ mod tests {
             QUAIS,
             INSTANTANE,
             TILES,
-            TRANSPORTS,
+            ALERTES,
             LIEUX,
             NOYADE,
             FUITE,
