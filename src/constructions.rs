@@ -42,8 +42,8 @@
 //!   les bâtisseurs envoyés bâtir sa zone la **réparent**, avec des matériaux au prorata.
 //! - **Démontage** : l'ordre `Demonter`, avec ou sans unité, la fait démonter par les mêmes
 //!   bâtisseurs, du haut de la pile vers le bas ; elle rend une part de ses matériaux, laissés
-//!   au sol ([`StocksATerre`]). Les travaux des trois sortes ([`Ouvrage`]) sont dans
-//!   [`travaux`].
+//!   au sol ([`StocksATerre`]). Un chantier, lui, disparaît aussitôt, même entamé. Les travaux des
+//!   trois sortes ([`Ouvrage`]) sont dans [`travaux`].
 //! - **Remise en état** ([`remises`], B-05) : un comblement, une réparation de pont ou un déblaiement se pose
 //!   sur ce qu'il remet en état (refusé sinon) ; bâti, il comble les cratères dont le centre est sous
 //!   son emprise, répare les ponts qu'elle touche ([`crate::explosions::RemiseFaite`]), ou en dégage les
@@ -262,6 +262,15 @@ impl Construction {
     /// Barre de vie en 1/255, pour la vue : jamais 0 ; [`INTACTE`] aussi pour un chantier.
     pub fn vie_vue(&self) -> u8 {
         if self.batie() { ((self.vie * f32::from(INTACTE)).round() as u8).max(1) } else { INTACTE }
+    }
+
+    /// Ce que rend un chantier du type `t` qu'on supprime : ce qui lui a été livré, dont la part déjà bâtie ne rend que
+    /// ce qu'un démontage en récupère.
+    fn rendu(&self, t: &TypeConstruction) -> impl Iterator<Item = (IdRessource, f32)> {
+        let bati = self.travail as f32 / self.duree.max(1) as f32;
+        let part = 1.0 - bati * (1.0 - t.solidite.recuperation);
+        let manque = move |r: IdRessource| self.manque.iter().find(|m| m.0 == r).map_or(0.0, |m| m.1);
+        t.cout.iter().map(move |&(r, q)| (r, (q - manque(r)) * part))
     }
 
     /// Ce que des bâtisseurs ont à y faire ; `None` : bâtie, intacte et à garder.
@@ -810,7 +819,8 @@ fn remblai<'a>(t: &TypeConstruction, e: &Emprise, terrain: impl Fn(TileId) -> Op
 }
 
 /// Ordres `Demonter` : chaque construction et celles empilées dessus, ou tous les modules d'un pont flottant, sont à
-/// démonter, ou ne le sont plus. Un chantier sans travail disparaît aussitôt, et rend tout ce qui lui a été livré.
+/// démonter, ou ne le sont plus. Un chantier disparaît aussitôt, entamé ou non, et rend ce qu'il a reçu
+/// ([`Construction::rendu`]).
 fn demonter(
     catalogue: Res<Catalogue>,
     mut lus: MessageReader<OrdreJoueur>,
@@ -838,6 +848,14 @@ fn demonter(
             if c.demontage == !annuler {
                 continue;
             }
+            if !annuler && !c.batie() {
+                info!(numero = c.numero, "construction : chantier supprimé");
+                if let Some(t) = catalogue.construction(c.genre) {
+                    rendre(c.pos, c.rendu(t), &mut rendus);
+                }
+                commands.entity(*e).despawn();
+                continue;
+            }
             c.demontage = !annuler;
             info!(numero = c.numero, "construction : {}", if annuler { "démontage annulé" } else { "à démonter" });
             if annuler {
@@ -846,12 +864,6 @@ fn demonter(
             // Les matériaux livrés pour une réparation restent dans la construction.
             if c.reparation.take().is_some() {
                 c.manque.clear();
-            }
-            if c.travail == 0 {
-                let manque = |r: IdRessource| c.manque.iter().find(|m| m.0 == r).map_or(0.0, |m| m.1);
-                let cout = catalogue.construction(c.genre).map(|t| t.cout.as_slice()).unwrap_or_default();
-                rendre(c.pos, cout.iter().map(|&(r, q)| (r, q - manque(r))), &mut rendus);
-                commands.entity(*e).despawn();
             }
         }
     }

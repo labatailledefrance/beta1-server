@@ -381,7 +381,7 @@ impl Plugin for SauvegardePlugin {
         let (envoi, file) = bounded::<Demande>(1);
         let gardes = self.gardes;
         let lance = std::thread::Builder::new().name("sauvegarde".into()).spawn(move || {
-            crate::priorite::en_retrait();
+            crate::priorite::en_retrait(crate::priorite::Retrait::Fond);
             for d in file.iter() {
                 match d {
                     Demande::Ecrire(x) => compter_instantane(ecrire_et_mesurer(&dossier, &x.0, &x.1, gardes)),

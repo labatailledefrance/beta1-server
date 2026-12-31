@@ -11,7 +11,8 @@
 //! Presque toutes les cases ont leurs huit voisines dans leur tile : là, une voisine est à un écart fixe dans le tableau,
 //! sans chercher sa tile ni sa rangée ([`Zone::autour_dedans`]). Seul le bord passe par le cas général.
 //!
-//! Personne n'attend ce calcul avant une demi-seconde : ses threads sont en retrait de la simulation ([`crate::priorite`]).
+//! Personne n'attend ce calcul avant une demi-seconde : ses threads sont en retrait de la simulation, mais devant ceux des
+//! joueurs ([`crate::priorite`]).
 //!
 //! Les distances faites, il en reste ce que lisent les zombies : pour chaque case, sa voisine la plus basse. La chercher ici,
 //! une fois par case, évite à chaque zombie en chasse d'en relire une quinzaine à chaque tick.

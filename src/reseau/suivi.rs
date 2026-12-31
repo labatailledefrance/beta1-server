@@ -24,8 +24,8 @@ use bevy::platform::collections::HashMap;
 use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::protocol::{Correction, ETAT_ERRANCE, Estime, Pose, RAYON_MAX, ServerMessage};
 
-use super::Instantane;
 use super::etat::PERIODE_ETAT;
+use super::{Instantane, ZombieInst};
 
 /// Hystérésis au bord de la vue : un zombie suivi n'est retiré qu'au-delà de 108 % du rayon.
 const HYSTERESIS: f32 = 1.08;
@@ -33,9 +33,11 @@ const HYSTERESIS: f32 = 1.08;
 pub const PORTEE: f32 = RAYON_MAX * HYSTERESIS;
 /// Ce dont un zombie montré en chemin peut dépasser le bord de sa tile (m).
 const DEBORD: f32 = 10.0;
-/// Zombie comparé à chaque état jusqu'à [`PROCHE`] m de la vue, un état sur quatre jusqu'à [`MOYEN`], un sur huit au-delà.
+/// Zombie comparé à chaque état jusqu'à [`PROCHE`] m de la vue, un état sur quatre jusqu'à [`MOYEN`], un sur huit jusqu'à
+/// [`LOIN`], un sur seize au-delà : plus de la moitié d'une vue, et un mètre d'écart ne s'y voit pas.
 const PROCHE: f32 = 200.0;
 const MOYEN: f32 = 450.0;
+const LOIN: f32 = 750.0;
 /// Écart au plus (m) entre un zombie et la dernière position qu'on en a envoyée.
 const MARGE: f32 = 20.0;
 /// Coût estimé (octets) d'un retrait, d'une correction, d'une pose ; en-tête du message.
@@ -91,11 +93,14 @@ impl Suivi {
         ServerMessage::Zombies { tick: inst.tick, ancre, total, retraits, poses, corrections }
     }
 
-    /// Compte les zombies de la vue ; pour ceux dont c'est le tour, compare ce que le client croit à ce qui est.
+    /// Compte les zombies de la vue ; pour ceux dont c'est le tour, compare ce que le client croit à ce qui est. En boucles
+    /// courtes plutôt qu'en une longue : un numéro, puis une estime, se font attendre de la mémoire, et le processeur mène
+    /// de front plusieurs de ces attentes quand elles se suivent.
     fn relever(&self, inst: &Instantane, ronde: &Ronde, rayon: f32) -> Releve {
         let (centre, r2, s2) = (ronde.centre, rayon * rayon, ronde.sortie * ronde.sortie);
         let presence = vec![false; self.z.len()];
         let mut r = Releve { total: 0, presence, fautes: Vec::new(), nouveaux: Vec::new() };
+        let mut a_comparer: Vec<(f32, Pos, &ZombieInst)> = Vec::new();
         let (n, TileId { ix, iy }) = ((ronde.sortie / TILE_SIZE).ceil() as i32 + 1, centre.tile);
         for tile in (-n..=n).flat_map(|dx| (-n..=n).map(move |dy| TileId { ix: ix + dx, iy: iy + dy })) {
             // Une tile hors de la vue ne se lit pas : la plupart, dans le carré qui entoure un disque.
@@ -106,23 +111,26 @@ impl Suivi {
                 if d2 > s2 {
                     continue;
                 }
-                let en_vue = d2 <= r2;
-                r.total += u32::from(en_vue);
+                r.total += u32::from(d2 <= r2);
                 let chasse = z.ve & 3 != ETAT_ERRANCE;
-                if !ronde.passe(z.id, if chasse { masque(d2) & 1 } else { masque(d2) }) {
-                    continue;
+                if ronde.passe(z.id, if chasse { masque(d2) & 1 } else { masque(d2) }) {
+                    a_comparer.push((d2, pos, z));
                 }
-                let vrai = Estime { pos, tick: inst.tick, cap: z.cap, ve: z.ve };
-                let Some(&n) = self.num.get(&z.id) else {
-                    if en_vue {
-                        r.nouveaux.push((d2, z.id, vrai));
-                    }
-                    continue;
-                };
-                r.presence[usize::from(n)] = true;
-                if let Some((id, cru)) = self.z[usize::from(n)] {
-                    r.fautes.extend(faute((id, n), cru, vrai, z.vitesse, d2.sqrt()));
+            }
+        }
+        let numeros: Vec<Option<u16>> = a_comparer.iter().map(|(.., z)| self.num.get(&z.id).copied()).collect();
+        let crus: Vec<Option<(u32, Estime)>> = numeros.iter().map(|n| self.z[usize::from((*n)?)]).collect();
+        for (((d2, pos, z), n), cru) in a_comparer.into_iter().zip(numeros).zip(crus) {
+            let vrai = Estime { pos, tick: inst.tick, cap: z.cap, ve: z.ve };
+            let Some(n) = n else {
+                if d2 <= r2 {
+                    r.nouveaux.push((d2, z.id, vrai));
                 }
+                continue;
+            };
+            r.presence[usize::from(n)] = true;
+            if let Some((id, cru)) = cru {
+                r.fautes.extend(faute((id, n), cru, vrai, z.vitesse, d2.sqrt()));
             }
         }
         r
@@ -223,8 +231,10 @@ fn masque(d2: f32) -> u32 {
         0
     } else if d2 <= MOYEN * MOYEN {
         3
-    } else {
+    } else if d2 <= LOIN * LOIN {
         7
+    } else {
+        15
     }
 }
 
@@ -316,8 +326,6 @@ mod tests {
 
     use std::collections::BTreeMap;
 
-    use super::super::ZombieInst;
-
     const VUE: Pos = Pos { tile: TileId { ix: 146, iy: 6839 }, local: [0.0; 2] };
     const LARGE: usize = 1_000_000;
 
@@ -346,11 +354,19 @@ mod tests {
     #[test]
     fn plus_souvent_de_pres_qu_au_loin() {
         // À quelle distance, en chasse ou non, et combien se corrigent à chaque état.
-        for (d, chasse, par_etat) in [(100.0, false, 16), (300.0, false, 4), (800.0, false, 2), (800.0, true, 8)] {
+        let anneaux = [
+            (100.0, false, 16),
+            (300.0, false, 4),
+            (600.0, false, 2),
+            (900.0, false, 1),
+            (600.0, true, 8),
+            (900.0, true, 8),
+        ];
+        for (d, chasse, par_etat) in anneaux {
             let mut s = Suivi::default();
             assert_eq!(envois(&mut s, &etat(100, &seize(d, 0.0, chasse)), VUE), [0, 16, 0], "tous au premier");
             let mut corriges = 0;
-            for k in 1..=8 {
+            for k in 1..=16 {
                 let c = envois(&mut s, &etat(100 + k * PERIODE_ETAT, &seize(d, 5.0, chasse)), VUE);
                 assert_eq!(c, [0, 0, if corriges < 16 { par_etat } else { 0 }], "à {d} m, état {k}");
                 corriges += c[2];
@@ -361,11 +377,11 @@ mod tests {
 
     #[test]
     fn un_mort_s_efface_a_son_tour_et_tout_de_suite_de_pres() {
-        for (d, par_etat) in [(100.0, 16), (300.0, 4), (800.0, 2)] {
+        for (d, par_etat) in [(100.0, 16), (300.0, 4), (600.0, 2), (900.0, 1)] {
             let mut s = Suivi::default();
             envois(&mut s, &etat(100, &seize(d, 0.0, false)), VUE);
             let partis: Vec<usize> =
-                (1..=8).map(|k| envois(&mut s, &etat(100 + k * PERIODE_ETAT, &[]), VUE)[0]).collect();
+                (1..=16).map(|k| envois(&mut s, &etat(100 + k * PERIODE_ETAT, &[]), VUE)[0]).collect();
             assert_eq!(partis[0], par_etat, "à {d} m");
             assert_eq!((partis.iter().sum::<usize>(), s.suivis()), (16, 0), "à {d} m");
         }
