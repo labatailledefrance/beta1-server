@@ -21,7 +21,7 @@ use bevy::log::tracing_subscriber::layer::Context;
 use bevy::log::tracing_subscriber::registry::LookupSpan;
 
 /// Systèmes donnés par le bilan : les plus coûteux.
-const AFFICHES: usize = 20;
+const AFFICHES: usize = 60;
 /// Cible des spans de [`mesure!`](crate::mesure) : allumés ici seulement.
 pub const CIBLE: &str = "lbdf_mesure";
 /// Systèmes de Bevy qui enveloppent un schedule entier : ni comptés ni donnés.
@@ -132,8 +132,9 @@ where
 }
 
 /// Les systèmes les plus coûteux de la fenêtre, pour le bilan : part du temps des ticks
-/// (`ticks_ms`), temps moyen et maximum d'un passage. Remet le relevé à zéro, et ajoute le temps
-/// de tous aux métriques.
+/// (`ticks_ms`), temps moyen et maximum d'un passage. En tête, la part de tous ensemble : ce qui manque à cent, ou le
+/// dépasse, dit ce que coûte leur ordonnancement, ou ce qu'il fait gagner. Remet le relevé à zéro, et ajoute le temps de
+/// tous aux métriques.
 pub fn bilan(ticks_ms: f32) -> String {
     let mut l: Vec<(Arc<str>, Cumul)> = releve().drain().collect();
     for (nom, c) in &l {
@@ -141,16 +142,23 @@ pub fn bilan(ticks_ms: f32) -> String {
         crate::telemetrie::instruments().systeme.add(c.total / 1000.0, &[systeme]);
     }
     l.sort_by(|a, b| b.1.total.total_cmp(&a.1.total).then_with(|| a.0.cmp(&b.0)));
-    l.iter()
-        .take(AFFICHES)
+    let part = |ms: f64| 100.0 * ms / f64::from(ticks_ms.max(f32::MIN_POSITIVE));
+    // Une mesure prise dans un système y est déjà comptée.
+    let (tous, passages) = l
+        .iter()
+        .filter(|(nom, _)| !nom.starts_with('·'))
+        .fold((0.0, 0), |(ms, n), (_, c)| (ms + c.total, n + c.passages));
+    let premiers = l.iter().take(AFFICHES);
+    let detail = premiers
         .map(|(nom, c)| {
             format!(
                 "{nom} {:.1} % (moy {:.2}, max {:.1} ms)",
-                100.0 * c.total / f64::from(ticks_ms.max(f32::MIN_POSITIVE)),
+                part(c.total),
                 c.total / f64::from(c.passages.max(1)),
                 c.max
             )
         })
         .collect::<Vec<_>>()
-        .join(" ; ")
+        .join(" ; ");
+    format!("tous {:.1} % en {passages} passages ; {detail}", part(tous))
 }

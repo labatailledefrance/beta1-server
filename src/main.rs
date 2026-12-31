@@ -100,6 +100,10 @@ struct Args {
     /// ticks lents. Coûte un peu à chaque passage dans chaque système.
     #[arg(long, env = "LBDF_PROFILAGE", value_parser = clap::builder::BoolishValueParser::new(), default_value_t = false)]
     profilage: bool,
+    /// Les systèmes l'un après l'autre, au lieu d'en mener plusieurs de front : rien à ordonnancer entre eux ; les boucles
+    /// d'un système se partagent toujours les threads. Même partie, au bit près.
+    #[arg(long, env = "LBDF_A_LA_FILE", value_parser = clap::builder::BoolishValueParser::new(), default_value_t = false)]
+    a_la_file: bool,
     /// Un instantané du monde toutes les N minutes (A-13).
     #[arg(long, env = "LBDF_INSTANTANES_PERIODE", value_name = "MINUTES", default_value_t = 5,
           value_parser = clap::value_parser!(u32).range(1..=1440))]
@@ -172,6 +176,9 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     }
     if let Some(n) = args.determinism {
         let mut app = app::app(monde, args.threads, false);
+        if args.a_la_file {
+            app::a_la_file(&mut app);
+        }
         app.insert_resource(HashParTick(true));
         app::avancer_de(&mut app, n);
         println!("{:016x}", app.world().resource::<StateHash>().0);
@@ -287,6 +294,9 @@ fn monter(
         },
         ArretPlugin(arret),
     ));
+    if args.a_la_file {
+        app::a_la_file(&mut app);
+    }
     app::verifier(&mut app)?;
     Ok(app)
 }

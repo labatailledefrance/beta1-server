@@ -8,6 +8,11 @@
 //! Les tiles sont numérotées dans l'ordre et connaissent leurs voisines. Un tableau de la boîte qui les entoure serait
 //! immense : une tile de Bretagne et une de La Réunion sont à des milliers de tiles l'une de l'autre.
 //!
+//! Presque toutes les cases ont leurs huit voisines dans leur tile : là, une voisine est à un écart fixe dans le tableau,
+//! sans chercher sa tile ni sa rangée ([`Zone::autour_dedans`]). Seul le bord passe par le cas général.
+//!
+//! Personne n'attend ce calcul avant une demi-seconde : ses threads sont en retrait de la simulation ([`crate::priorite`]).
+//!
 //! Les distances faites, il en reste ce que lisent les zombies : pour chaque case, sa voisine la plus basse. La chercher ici,
 //! une fois par case, évite à chaque zombie en chasse d'en relire une quinzaine à chaque tick.
 
@@ -23,8 +28,18 @@ use crate::tiles::terrain::{P_ZOMBIE, Terrain};
 
 /// Côté d'un bloc de buts (tiles). Un champ déborde du sien de [`PORTEE`] : trop petit, les blocs refont le même travail.
 const BLOC: i32 = 4;
-/// Threads d'un calcul au plus : la moitié des cœurs du serveur de référence (F-02).
-const FILS: usize = 8;
+/// Threads d'un calcul au plus : la moitié des cœurs laissés aux threads en retrait sur le serveur de référence (F-02).
+const FILS: usize = 4;
+/// Écart de chaque voisine ([`VOISINS`]) dans le tableau d'une tile.
+const ECARTS: [isize; VOISINS.len()] = {
+    let mut ecarts = [0; VOISINS.len()];
+    let mut v = 0;
+    while v < VOISINS.len() {
+        ecarts[v] = (VOISINS[v].1 * G + VOISINS[v].0) as isize;
+        v += 1;
+    }
+    ecarts
+};
 
 /// Distances d'un thread, une page par tile ; vide : aucune case atteinte.
 type Pages = Vec<Vec<u16>>;
@@ -37,6 +52,24 @@ struct Tile<'a> {
 
 /// Case : rang de sa tile, indice dans la tile.
 type Case = (usize, usize);
+
+/// Cases à visiter, une file par distance entière, chacune en deux u32 : elles y passent par millions.
+struct Seaux(Vec<Vec<(u32, u32)>>);
+
+impl Seaux {
+    fn ajouter(&mut self, d: u32, (s, k): Case) {
+        self.0[d as usize].push((s as u32, k as u32));
+    }
+}
+
+/// Distance au plus d'un champ.
+const LIMITE: u32 = (PORTEE / UNITE) as u32;
+
+/// La case `k` a toutes ses voisines dans sa tile.
+fn interieure(k: usize) -> bool {
+    let dedans = |x: usize| (1..GRID - 1).contains(&x);
+    dedans(k % GRID) && dedans(k / GRID)
+}
 
 /// Les tiles du calcul.
 struct Zone<'a> {
@@ -87,38 +120,66 @@ impl<'a> Zone<'a> {
     /// Propage les distances aux `sources` sur `pages`, qui en portent peut-être déjà d'autres (Dial : une file par
     /// distance entière).
     fn propager(&self, sources: &[Case], pages: &mut Pages) {
-        let lim = (PORTEE / UNITE) as u32;
-        let mut seaux: Vec<Vec<Case>> = vec![Vec::new(); lim as usize + 1];
+        let mut seaux = Seaux(vec![Vec::new(); LIMITE as usize + 1]);
         for &c in sources {
             if ecrire(pages, c, 0) {
-                seaux[0].push(c);
+                seaux.ajouter(0, c);
             }
         }
-        for d in 0..=lim {
-            for c in std::mem::take(&mut seaux[d as usize]) {
+        for d in 0..=LIMITE {
+            for (s, k) in std::mem::take(&mut seaux.0[d as usize]) {
+                let c = (s as usize, k as usize);
                 // Atteinte de plus près depuis qu'elle est en file.
                 if u32::from(pages[c.0][c.1]) != d {
                     continue;
                 }
-                for &(di, dj, pas) in &VOISINS {
-                    let Some(n) = self.a_cote(c, di, dj) else { continue };
-                    // D'abord ce qui écarte le plus de cases : trop loin, ou déjà atteinte d'aussi près.
-                    let au_mieux = d + pas;
-                    if au_mieux > lim || pages[n.0].get(n.1).is_some_and(|&v| u32::from(v) <= au_mieux) {
-                        continue;
-                    }
-                    let Some(nd) = self.surcout(n).map(|plus| au_mieux + plus).filter(|&nd| nd <= lim) else {
-                        continue;
-                    };
-                    // Pas de diagonale qui coupe un coin.
-                    let ouvert = |di, dj| self.a_cote(c, di, dj).is_some_and(|c| self.passe(c));
-                    if di != 0 && dj != 0 && !(ouvert(di, 0) && ouvert(0, dj)) {
-                        continue;
-                    }
-                    if ecrire(pages, n, nd as u16) {
-                        seaux[nd as usize].push(n);
-                    }
+                if interieure(c.1) {
+                    self.autour_dedans(c, d, &mut pages[c.0], &mut seaux);
+                } else {
+                    self.autour_du_bord(c, d, pages, &mut seaux);
                 }
+            }
+        }
+    }
+
+    /// Atteint les voisines de `c`, à la distance `d`, toutes dans sa tile, dont `page` porte les distances.
+    fn autour_dedans(&self, (s, k): Case, d: u32, page: &mut [u16], seaux: &mut Seaux) {
+        let passage = &self.tiles[s].terrain.passage;
+        let ouverte = |ecart: i32| passage[k.wrapping_add_signed(ecart as isize)] & P_ZOMBIE != 0;
+        for (&(di, dj, pas), &ecart) in VOISINS.iter().zip(&ECARTS) {
+            let n = k.wrapping_add_signed(ecart);
+            let au_mieux = d + pas;
+            // D'abord ce qui écarte le plus de cases : trop loin, ou déjà atteinte d'aussi près.
+            if au_mieux > LIMITE || u32::from(page[n]) <= au_mieux {
+                continue;
+            }
+            // Pas de diagonale qui coupe un coin.
+            if di != 0 && dj != 0 && !(ouverte(di) && ouverte(dj * G)) {
+                continue;
+            }
+            let Some(nd) = self.surcout((s, n)).map(|plus| au_mieux + plus) else { continue };
+            if nd <= LIMITE && nd < u32::from(page[n]) {
+                page[n] = nd as u16;
+                seaux.ajouter(nd, (s, n));
+            }
+        }
+    }
+
+    /// Le même, au bord de la tile : une voisine peut être dans une autre, ou dans aucune.
+    fn autour_du_bord(&self, c: Case, d: u32, pages: &mut Pages, seaux: &mut Seaux) {
+        for &(di, dj, pas) in &VOISINS {
+            let Some(n) = self.a_cote(c, di, dj) else { continue };
+            let au_mieux = d + pas;
+            if au_mieux > LIMITE || pages[n.0].get(n.1).is_some_and(|&v| u32::from(v) <= au_mieux) {
+                continue;
+            }
+            let ouverte = |di, dj| self.a_cote(c, di, dj).is_some_and(|c| self.passe(c));
+            if di != 0 && dj != 0 && !(ouverte(di, 0) && ouverte(0, dj)) {
+                continue;
+            }
+            let Some(nd) = self.surcout(n).map(|plus| au_mieux + plus).filter(|&nd| nd <= LIMITE) else { continue };
+            if ecrire(pages, n, nd as u16) {
+                seaux.ajouter(nd, n);
             }
         }
     }
@@ -164,12 +225,11 @@ impl<'a> Zone<'a> {
     /// Pour chaque case de la tile `s`, le rang de sa voisine la plus basse.
     fn page(&self, distances: &Pages, s: usize) -> Vec<u8> {
         let ici = &distances[s];
-        let dedans = |x: usize| (1..GRID - 1).contains(&x);
         let ailleurs = |(s, k): Case| distances[s].get(k).copied().unwrap_or(INF);
         let voisine = |(k, &d): (usize, &u16)| {
             if d == INF {
                 AUCUNE
-            } else if dedans(k % GRID) && dedans(k / GRID) {
+            } else if interieure(k) {
                 plus_basse(d, |di, dj| ici[(k as i32 + dj * G + di) as usize])
             } else {
                 plus_basse(d, |di, dj| self.a_cote((s, k), di, dj).map_or(INF, ailleurs))
