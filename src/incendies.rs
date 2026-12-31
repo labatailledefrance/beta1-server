@@ -57,6 +57,7 @@ use crate::catalogue::{Catalogue, TypeCombustible};
 use crate::etat::{Inscrire, Morceaux, Rang, Sauver, Section, lire as lire_section, reprendre_ressource};
 use crate::explosions::Eclair;
 use crate::meteo::{Horloge, Meteo};
+use crate::paquets::en_parallele;
 use crate::tiles::terrain::{CASE, case, centre_de_case};
 use crate::tiles::{Donnees, TileActive, TilesActives};
 
@@ -81,8 +82,10 @@ const ECART: f32 = 0.3;
 const PERIODE: u64 = crate::app::secondes(1);
 /// Délai de lecture du combustible d'une tile inerte (ticks).
 pub const ATTENTE_TILE: u64 = crate::app::secondes(1);
-/// Au-delà de ce nombre d'événements, un tick est joué sur tous les threads.
-pub const SEUIL_PARALLELE: usize = 20_000;
+/// Au-delà de ce nombre d'événements, un tick est joué sur les threads de la simulation.
+pub const SEUIL_PARALLELE: usize = 2_000;
+/// Cases dont un thread programme les suites d'une traite.
+const PAR_PAQUET: usize = 256;
 /// Taille de l'anneau de l'agenda (ticks).
 const ANNEAU: u64 = 1 << 15;
 /// Mots d'un masque de bits d'une tile.
@@ -812,9 +815,8 @@ fn propager_tick(
     }
     let vents = champs.sur(&inc.tempete, meteos.keys().copied());
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
-    let fils = if jouables.len() > SEUIL_PARALLELE { fils() } else { 1 };
     if !jouables.is_empty() {
-        jouer(inc, t, jouables, fils, (catalogue, &meteos, vents, graine));
+        jouer(inc, t, jouables, (catalogue, &meteos, vents, graine));
     }
     if t.is_multiple_of(PERIODE) {
         entretenir(t, meteo, heure, inc, fumees);
@@ -888,7 +890,7 @@ fn entretenir(t: u64, meteo: &Meteo, heure: i64, inc: &mut Incendies, fumees: &m
     }
 }
 
-/// Threads des ticks chargés et des précalculs : ceux de la simulation (`--threads`), sinon
+/// Threads des précalculs : ceux de la simulation (`--threads`), sinon
 /// tous ; le résultat n'en dépend pas.
 pub fn fils() -> usize {
     bevy::tasks::ComputeTaskPool::try_get()
@@ -902,53 +904,60 @@ pub fn lire_sol(p: Option<&crate::tiles::publication::Publication>, table: &[u8;
     crate::tiles::charger(p, t, None).map_or_else(|_| Sol::nu(), |terr| Sol::de(table, &terr))
 }
 
-/// Joue les événements d'un tick en deux phases (par tile sur `fils` threads) : allumer et
-/// éteindre, puis, l'état figé, programmer fins et voisines. Le même résultat sur un thread : les
-/// paquets de l'agenda sont triés avant d'être joués.
+/// Les événements d'un tick dans une tile, et ce qu'ils y ont allumé.
+struct Partie<'a> {
+    tuile: &'a mut FeuDeTile,
+    evs: Vec<u64>,
+    /// Cases allumées dont il faut programmer les suites, avec l'indice de la tile.
+    nouvelles: Vec<(u32, u32)>,
+    /// Cases allumées dont les suites sont déjà précalculées.
+    precalculees: u64,
+}
+
+impl Partie<'_> {
+    /// Allume et éteint.
+    fn jouer(&mut self, tick: u64) {
+        let f = &mut *self.tuile;
+        for &e in &self.evs {
+            let (pre, eteindre, ti, k) = lire(e);
+            if eteindre {
+                f.eteindre(k, tick);
+            } else if !f.en_feu.contient(k) && !f.brulees.contient(k) && f.sol.combustible(k) != AUCUN {
+                f.allumer(k, tick);
+                if pre {
+                    self.precalculees += 1;
+                } else {
+                    self.nouvelles.push((ti, k));
+                }
+            }
+        }
+    }
+}
+
+/// Joue les événements d'un tick en deux phases : allumer et éteindre, tile par tile, puis, l'état figé, programmer
+/// fins et voisines. Peu d'événements : sur place, sans attendre qu'un thread se libère. Le même résultat dans les deux
+/// cas : tiles et cases gardent leur ordre, et les paquets de l'agenda sont triés avant d'être joués.
 fn jouer(
     inc: &mut Incendies,
     tick: u64,
     evs: Vec<u64>,
-    fils: usize,
     (catalogue, meteos, vents, graine): (&Catalogue, &BTreeMap<TileId, MeteoLocale>, &BTreeMap<TileId, Champ>, u64),
 ) {
-    let n = inc.tuiles.len().max(1);
-    let par = n.div_ceil(fils);
-    let mut parts: Vec<Vec<(bool, bool, u32, u32)>> = (0..fils).map(|_| Vec::new()).collect();
+    let mut par_tuile: BTreeMap<u32, Vec<u64>> = BTreeMap::new();
     for e in evs {
-        let (pre, eteindre, ti, k) = lire(e);
-        parts[ti as usize / par].push((pre, eteindre, ti, k));
+        par_tuile.entry(lire(e).2).or_default().push(e);
     }
-    // Phase 1 : chaque thread a ses tiles.
-    let resultats: Vec<(Vec<(u32, u32)>, u64)> = std::thread::scope(|s| {
-        let hs: Vec<_> = inc
-            .tuiles
-            .chunks_mut(par)
-            .zip(parts)
-            .enumerate()
-            .map(|(b, (tuiles, evs))| {
-                s.spawn(move || {
-                    let (mut nouv, mut pre_n) = (Vec::new(), 0u64);
-                    for (pre, eteindre, ti, k) in evs {
-                        let f = &mut tuiles[ti as usize - b * par];
-                        if eteindre {
-                            f.eteindre(k, tick);
-                        } else if !f.en_feu.contient(k) && !f.brulees.contient(k) && f.sol.combustible(k) != AUCUN {
-                            f.allumer(k, tick);
-                            if pre { pre_n += 1 } else { nouv.push((ti, k)) }
-                        }
-                    }
-                    (nouv, pre_n)
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+    let touchees = inc.tuiles.iter_mut().zip(0u32..).filter_map(|(tuile, ti)| {
+        let evs = par_tuile.remove(&ti)?;
+        Some(Partie { tuile, evs, nouvelles: Vec::new(), precalculees: 0 })
     });
-    let precalculees: u64 = resultats.iter().map(|r| r.1).sum();
-    let nouvelles: Vec<Vec<(u32, u32)>> = resultats.into_iter().map(|r| r.0).collect();
+    let mut parties: Vec<Partie> = touchees.collect();
+    en_parallele(&mut parties, SEUIL_PARALLELE, |p| p.evs.len(), |p| p.jouer(tick));
+    let precalculees: u64 = parties.iter().map(|p| p.precalculees).sum();
+    let nouvelles: Vec<(u32, u32)> = parties.into_iter().flat_map(|p| p.nouvelles).collect();
     // Tiles voisines des cases allumées au bord : connues du feu avant de programmer.
     let g = GRID as i32;
-    for &(ti, k) in nouvelles.iter().flatten() {
+    for &(ti, k) in &nouvelles {
         let (i, j) = ((k as usize % GRID) as i32, (k as usize / GRID) as i32);
         if i > 0 && j > 0 && i < g - 1 && j < g - 1 {
             continue;
@@ -960,29 +969,20 @@ fn jouer(
             }
         }
     }
-    // Phase 2 : programmer, l'état figé.
+    // Programmer, l'état figé.
     let lecteur = Lecteur { feu: inc, catalogue, meteos, vents, graine };
-    let lecteur = &lecteur;
-    let suites: Vec<Vec<(u64, u64)>> = std::thread::scope(|s| {
-        let hs: Vec<_> = nouvelles
-            .iter()
-            .map(|nv| {
-                s.spawn(move || {
-                    let mut out = Vec::with_capacity(nv.len() * 2);
-                    for &(ti, k) in nv {
-                        lecteur.suites(tick, ti, k, &mut out);
-                    }
-                    out
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap_or_default()).collect()
-    });
-    inc.allumees += nouvelles.iter().map(|v| v.len() as u64).sum::<u64>() + precalculees;
-    for v in suites {
-        for (quand, e) in v {
-            inc.agenda.programmer(tick, quand, e);
-        }
+    let mut suites: Vec<_> =
+        nouvelles.chunks(PAR_PAQUET).map(|cases| (cases, Vec::with_capacity(cases.len() * 2))).collect();
+    en_parallele(
+        &mut suites,
+        SEUIL_PARALLELE,
+        |(cases, _)| cases.len(),
+        |(cases, out)| cases.iter().for_each(|&(ti, k)| lecteur.suites(tick, ti, k, out)),
+    );
+    let suites: Vec<(u64, u64)> = suites.into_iter().flat_map(|(_, out)| out).collect();
+    inc.allumees += nouvelles.len() as u64 + precalculees;
+    for (quand, e) in suites {
+        inc.agenda.programmer(tick, quand, e);
     }
 }
 

@@ -6,7 +6,6 @@
 //! [`PAR_MESSAGE`] par message et un message par [`INTERVALLE`] : à la connexion, la
 //! France entière arrive en une demi-minute environ, la commune où l'on regarde d'abord.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use beta1_common::geo::Pos;
@@ -51,8 +50,9 @@ impl ControlePublie {
 pub struct SuiviControle {
     /// Tick de l'état qu'il croit tout entier ; aucun tant que la France entière n'est pas arrivée.
     complet: Option<u64>,
-    /// Tick de l'état d'où viennent les communes envoyées depuis, par rang.
-    depuis: BTreeMap<usize, u64>,
+    /// Tick de l'état d'où viennent les communes envoyées depuis, par rang, 0 pour les autres ; vide quand il croit tout.
+    /// La France entière est parcourue à chaque message : à mille arrivées à la fois, une recherche par commune pèserait.
+    depuis: Vec<u64>,
     /// Totaux crus.
     bilan: Option<Bilan>,
     /// Tick du dernier envoi.
@@ -68,7 +68,7 @@ impl SuiviControle {
             return None;
         }
         // Ce qu'il en croit date d'avant son dernier changement.
-        let croit = |k: usize| self.depuis.get(&k).copied().or(self.complet);
+        let croit = |k: usize| self.depuis.get(k).copied().filter(|t| *t > 0).or(self.complet);
         let mut candidats: Vec<(f32, usize)> = publie
             .changees
             .iter()
@@ -79,10 +79,11 @@ impl SuiviControle {
         if candidats.len() > PAR_MESSAGE {
             candidats.select_nth_unstable_by(PAR_MESSAGE, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             candidats.truncate(PAR_MESSAGE);
-            self.depuis.extend(candidats.iter().map(|&(_, k)| (k, etat.tick)));
+            self.depuis.resize(etat.communes.len(), 0);
+            candidats.iter().for_each(|&(_, k)| self.depuis[k] = etat.tick);
         } else {
             self.complet = Some(etat.tick);
-            self.depuis = BTreeMap::new();
+            self.depuis = Vec::new();
         }
         if candidats.is_empty() && self.bilan == Some(etat.bilan) {
             return None;
