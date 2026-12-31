@@ -299,7 +299,7 @@ impl Controle {
         let nouvelles = actives.0.iter().filter(|(id, _)| !self.cases.contains_key(*id));
         // À la reprise d'une partie, elles sont des centaines à lire à la fois.
         let mut lues: Vec<(TileId, &sections::Communes, Vec<u32>)> = nouvelles
-            .filter_map(|(id, &e)| Some((*id, tiles.get(e).ok()?.0.terrain.communes.as_ref()?, Vec::new())))
+            .filter_map(|(id, &e)| Some((*id, tiles.get(e).ok()?.0.terrain.communes.as_deref()?, Vec::new())))
             .collect();
         en_parallele(&mut lues, 1, |_| 1, |(_, communes, cases)| *cases = cases_10m(c, communes));
         self.cases.extend(lues.into_iter().map(|(id, _, cases)| (id, Arc::new(cases))));
