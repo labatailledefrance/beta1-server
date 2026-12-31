@@ -231,6 +231,10 @@ pub fn planifier(
     for (u, m, ordre, mut trajet, sante) in &mut unites {
         // Remorquée, elle ne roule pas : elle refera son trajet une fois dételée.
         let voulu = super::but_voulu(ordre, sante).filter(|_| !attelages.est_remorquee(u.numero));
+        // Presque toutes ont déjà leur trajet, ou n'en veulent pas.
+        if trajet.pour == voulu && !en_cours.contains_key(&u.numero) {
+            continue;
+        }
         let classe = attelages.itineraire(&catalogue, u);
         // Reprise : à son tick, jamais avant ni après.
         if en_cours.get(&u.numero).is_some_and(|c| c.pret_au <= tick.0)

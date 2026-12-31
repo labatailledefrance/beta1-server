@@ -93,6 +93,7 @@ use crate::energie::Courant;
 use crate::etat::Inscrire;
 use crate::logistique::{Demande, Demandeur, Livraison, Service};
 use crate::meteo::{Ciel, Horloge, Meteo};
+use crate::paquets::relever;
 use crate::ressenti::{COUVERTURE, HEURE, VETEMENTS, boire, chauffe_jusqua, froid_brut};
 use crate::risque::CarteSanitaire;
 use crate::trains::{Roulage, Train};
@@ -967,6 +968,9 @@ type Personne = (
     &'static mut Sante,
 );
 
+/// Personnes en deçà desquelles un seul thread les lit et les met à jour.
+const SUR_PLACE: usize = 200;
+
 /// Mise à jour des jauges des personnes du créneau de ce tick ([`creneau`]), par numéro
 /// croissant : chacune une fois par seconde.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -1017,11 +1021,18 @@ fn mettre_a_jour(
             sites: corvee::poids_des_sites(&catalogue, &constructions, &lues),
         };
         let mut optiques = Optiques::new(r, Ciel::new(t, &horloge, &meteo), prises);
-        for l in &lues {
-            let (u, mut s) = (&l.unite, l.sante);
-            if let Some(ty) = catalogue.unite(u.genre) {
+        // Chacune ne dépend que d'elle-même ; ce qu'elles écrivent toutes se fait ensuite, dans l'ordre.
+        let vecues = relever(&lues, SUR_PLACE, |l| {
+            let mut s = l.sante;
+            let vecu = catalogue.unite(l.unite.genre).map(|ty| {
                 let a = Activite::de(t, ty, l, &s);
-                let suite = une_personne(&c, u, ty, &a, &mut s);
+                (ty, a, une_personne(&c, &l.unite, ty, &a, &mut s))
+            });
+            Some((l, s, vecu))
+        });
+        for (l, mut s, vecu) in vecues {
+            let u = &l.unite;
+            if let Some((ty, a, suite)) = vecu {
                 s.provisions.piles = optiques.suivre(ty, &a, a.en_lieu_sur(&c.sures), s.provisions.piles);
                 if let Some(genre) = suite.reaffectation {
                     reaffectations.write(Reaffectation { unite: u.numero, genre });
@@ -1082,25 +1093,22 @@ impl Lue {
 
 /// Lit les personnes du créneau (`du_creneau`, par numéro) qui existent encore.
 fn lire(personnes: &Query<Personne>, du_creneau: &[(u32, Entity)], loges: &abris::Loges) -> Vec<Lue> {
-    du_creneau
-        .iter()
-        .filter_map(|&(_, e)| personnes.get(e).ok())
-        .map(|(e, u, m, a_bord, dedans, ordre, feu, s)| {
-            let (chantier, corps) = au_travail(ordre, m.map(|m| m.pos));
-            Lue {
-                entite: e,
-                unite: *u,
-                mobile: m.copied(),
-                a_bord: a_bord.map(|b| b.vehicule),
-                logee: dedans || loges.0.contains_key(&u.numero),
-                chantier,
-                corps,
-                dernier: feu.map_or(0, Feu::dernier),
-                sante: *s,
-                soignee: false,
-            }
+    relever(du_creneau, SUR_PLACE, |&(_, e)| {
+        let (e, u, m, a_bord, dedans, ordre, feu, s) = personnes.get(e).ok()?;
+        let (chantier, corps) = au_travail(ordre, m.map(|m| m.pos));
+        Some(Lue {
+            entite: e,
+            unite: *u,
+            mobile: m.copied(),
+            a_bord: a_bord.map(|b| b.vehicule),
+            logee: dedans || loges.0.contains_key(&u.numero),
+            chantier,
+            corps,
+            dernier: feu.map_or(0, Feu::dernier),
+            sante: *s,
+            soignee: false,
         })
-        .collect()
+    })
 }
 
 /// Chef de chaque formation des personnes du créneau (`lues`) dont on lira le chef : celles au

@@ -2,9 +2,8 @@
 //!
 //! Chaque vue (unités et itinéraires, aéronefs et navires, ce qui est à bord, logistique,
 //! munitions et bâtiments) a son système, qui tourne aux ticks de l'état ([`PERIODE_ETAT`]) et
-//! range ce qu'il voit dans sa ressource ; l'exécuteur les fait tourner en parallèle quand leurs
-//! données le permettent. L'assemblage ([`broadcast_state`]) les réunit dans l'instantané, que
-//! les threads des clients filtrent. Ce qui change rarement (ce qui est à bord, les cargaisons)
+//! range ce qu'il voit dans sa ressource. L'assemblage ([`broadcast_state`]) les réunit dans
+//! l'instantané, que les threads des clients filtrent. Ce qui change rarement (ce qui est à bord, les cargaisons)
 //! n'est recalculé que s'il a changé, d'après la détection de changement de Bevy : comme un
 //! cache invalidé par événement plutôt que reconstruit à chaque requête. Chaque système ne
 //! tournant qu'aux ticks de l'état, ses `Changed` voient tout ce qui a changé depuis le
@@ -16,7 +15,7 @@ use std::sync::{Arc, OnceLock};
 use bevy::prelude::*;
 
 use beta1_common::catalogue::Charge;
-use beta1_common::geo::{Pos, TileId};
+use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::protocol::{
     AeronefVue, AlerteVue, BatimentVue, CaleVue, CargaisonVue, CorpsTile, DegatsTile, EtapeFret, ExplosionVue, FeuTile,
     FretVue, HabitantsTile, MAX_CALES, MAX_LOGEMENTS_TILE, MAX_LOTS, MAX_PASSAGERS_VUS, MAX_TRAVERSEES, MunitionVue,
@@ -26,7 +25,8 @@ use beta1_common::protocol::{
 
 use super::depots::{VueDepots, voir_depots};
 use super::{
-    CorpsVus, Feux, HabitantsVus, Instantane, PERIODE_DENSITES, PERIODE_DEPOTS, ParTile, SharedRes, ZombieInst, ecarts,
+    CorpsVus, Feux, HabitantsVus, Instantane, PERIODE_DEPOTS, ParTile, Regards, SharedRes, ZombieInst, au_lointain,
+    ecarts, suivi,
 };
 use crate::aeronefs::avion::Avion;
 use crate::aeronefs::entretien::Potentiel;
@@ -675,7 +675,7 @@ fn degats_vus(degats: &Degats, gravats: &Gravats, abattis: &Abattis) -> ParTile<
 }
 
 /// L'état : les vues réunies dans l'instantané, avec les zombies des tiles actives, et toutes
-/// les 2 s ([`PERIODE_DENSITES`]) le feu, les corps, les colons et les écarts de population, avec les densités et les
+/// les 2 s ([`au_lointain`]) le feu, les corps, les colons et les écarts de population, avec les densités et les
 /// positions, que le premier joueur calcule pour tous ; publié aux threads des clients.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn broadcast_state(
@@ -748,7 +748,8 @@ fn broadcast_state(
     }
     let (u, f, a, e) = (&mut *unites, &mut *flotte, &mut *armes, &mut *evenements);
     let mesure = crate::mesure!("etat:zombies");
-    let tiles = zombies_vus(&actives, &zombies, (&catalogue, tick.0));
+    let vues = (!au_lointain(tick.0, 1)).then(|| shared.0.vues());
+    let tiles = zombies_vus(&actives, &zombies, (&catalogue, tick.0), vues.as_ref());
     drop(mesure);
     let mut inst = Instantane {
         tick: tick.0,
@@ -798,7 +799,7 @@ fn broadcast_state(
         habitants: None,
         passants: passants.0.clone(),
     };
-    if tick.0.is_multiple_of(PERIODE_DENSITES) {
+    if au_lointain(tick.0, 1) {
         let mesure = crate::mesure!("etat:feux");
         inst.feux = feux_vus(&shared, &incendies, &mut v.feux);
         drop(mesure);
@@ -819,11 +820,17 @@ fn broadcast_state(
 /// Zombies en deçà desquels un seul thread les prépare.
 const SEUIL_ZOMBIES: usize = 4_000;
 
+/// Distance du centre d'une tile à une vue (m) au-delà de laquelle ses zombies n'y paraissent pas : jusqu'à son coin, et de
+/// quoi laisser la caméra avancer le temps que l'état parte.
+const PRES_D_UNE_VUE: f32 = suivi::PORTEE + TILE_SIZE * std::f32::consts::FRAC_1_SQRT_2 + 500.0;
+
 /// Zombies de chaque tile active, là où un observateur les voit au tick `tick` : en veille profonde, en chemin (A-01).
+/// D'après ces `vues`, une tile que personne ne regarde reste vide.
 fn zombies_vus(
     actives: &TilesActives,
     zombies: &Query<&Zombies>,
     (catalogue, tick): (&Catalogue, u64),
+    vues: Option<&Regards>,
 ) -> BTreeMap<TileId, Vec<ZombieInst>> {
     let rythmes = Rythme::tous(catalogue.zombies());
     let vu = |z: &Zombie, eveil: Eveil| {
@@ -832,8 +839,10 @@ fn zombies_vus(
     };
     let mut tiles: Vec<(TileId, &Zombies, Vec<ZombieInst>)> =
         actives.0.iter().filter_map(|(&t, &e)| Some((t, zombies.get(e).ok()?, Vec::new()))).collect();
+    let mut regardees: Vec<_> =
+        tiles.iter_mut().filter(|(t, ..)| vues.is_none_or(|v| v.autour(*t, PRES_D_UNE_VUE))).collect();
     en_parallele(
-        &mut tiles,
+        &mut regardees,
         SEUIL_ZOMBIES,
         |(_, tile, _)| tile.liste.len(),
         |(_, tile, vus)| *vus = tile.liste.iter().map(|z| vu(z, tile.eveil)).collect(),

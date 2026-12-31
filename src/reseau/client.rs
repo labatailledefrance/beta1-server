@@ -17,10 +17,10 @@ use super::liaison::{self, Liaison};
 use super::meteo::SuiviMeteo;
 use super::reveil::Reveil;
 use super::{
-    Instantane, PERIODE_DENSITES, Quota, Shared, Suivi, SuiviComptes, SuiviControle, SuiviItineraires,
-    SuiviOrganigramme, SuiviRecherche, SuiviTransports, SuiviUnites, actions_vues, actives_vues, alertes_vues,
-    cargaisons_vues, constructions_vues, corps_vus, coupures_vues, degats_vus, densites_vues, depots_vus, emettre,
-    feux_vus, habitants_vus, passagers_vus, passants_vus,
+    Instantane, Quota, Shared, Suivi, SuiviComptes, SuiviControle, SuiviItineraires, SuiviOrganigramme, SuiviRecherche,
+    SuiviTransports, SuiviUnites, actions_vues, actives_vues, alertes_vues, au_lointain, cargaisons_vues,
+    constructions_vues, corps_vus, coupures_vues, degats_vus, densites_vues, depots_vus, emettre, feux_vus,
+    habitants_vus, passagers_vus, passants_vus,
 };
 use crate::commandement::{Cible, OrdreRecu};
 use crate::dissuasion::{Requete, RequeteRecue};
@@ -284,7 +284,7 @@ impl Client {
             passants_vus(inst, centre, &mut self.passants),
         ];
         // Dégâts : toutes les 2 s, comme les feux (16 ko/s au plus).
-        if inst.tick.is_multiple_of(PERIODE_DENSITES) {
+        if au_lointain(inst.tick, 1) {
             messages.push(degats_vus(inst, centre, &mut self.degats));
         }
         if self.poches != inst.poches.0 {

@@ -35,7 +35,7 @@
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
-use bevy::platform::collections::HashMap;
+use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 
 use beta1_common::emprise::Emprise;
@@ -54,7 +54,7 @@ use crate::colons::{ColonZombifie, Colonies};
 use crate::incendies::fumee::Voiles;
 use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
-use crate::paquets::en_parallele;
+use crate::paquets::{en_parallele, parcourir};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain;
 use crate::tiles::{TileActive, TilesActives};
@@ -197,48 +197,56 @@ type Humain = (u32, Pos, f32, bool);
 /// Ce qu'on lit d'une unité pour savoir d'où elle se voit.
 type Visible = (&'static Unite, &'static Mobile, Option<&'static Postee>);
 
-/// Humains au sol, postés en haut d'une tour (vus au-dessus de son centre), ou à bord d'un navire qu'on peut aborder (vus
-/// là où l'on y monte, une fois pour tous), triés par numéro.
-fn humains(unites: &Query<Visible>, abordables: &[Abordable], lumieres: &Lumieres) -> Vec<Humain> {
-    let vu = |(u, m, p): (&Unite, &Mobile, Option<&Postee>)| match p {
-        Some(p) => (u.numero, p.tour, p.hauteur, lumieres.eclaire(p.tour)),
-        None => (u.numero, m.pos, 0.0, lumieres.eclaire(m.pos)),
-    };
-    let a_bord = |x: &Abordable| (x.numero, x.entree, 0.0, lumieres.eclaire(x.entree));
-    let mut h: Vec<Humain> = unites.iter().map(vu).chain(abordables.iter().map(a_bord)).collect();
-    h.sort_unstable_by_key(|x| x.0);
-    h
+/// La tile `t` et celles qui sont à moins de `portee` m d'elle, de côté.
+fn voisines(t: TileId, portee: f32) -> impl Iterator<Item = TileId> {
+    let n = (portee / TILE_SIZE).ceil() as i32;
+    (-n..=n).flat_map(move |dy| (-n..=n).map(move |dx| TileId { ix: t.ix + dx, iy: t.iy + dy }))
 }
 
 /// Un humain, et où il est depuis le centre d'une tile (m).
 type VuDe = (Humain, [f32; 2]);
 
 /// Les humains d'un tick, rangés par tile : une tile ne lit que les siens et ceux de ses voisines, au lieu de toute l'armée.
-struct Presents(HashMap<TileId, Vec<(u32, Humain)>>);
+struct Presents(HashMap<TileId, Vec<Humain>>);
 
 impl Presents {
-    /// Range `humains`, et note le rang de chacun.
-    fn new(humains: Vec<Humain>) -> Presents {
-        let mut par_tile: HashMap<TileId, Vec<(u32, Humain)>> = HashMap::default();
-        for (rang, x) in (0u32..).zip(humains) {
-            par_tile.entry(x.1.normalized().tile).or_default().push((rang, x));
+    /// Humains au sol, postés en haut d'une tour (vus au-dessus de son centre), ou à bord d'un navire qu'on peut aborder
+    /// (vus là où l'on y monte, une fois pour tous), dans ces tiles seulement : ailleurs, aucun zombie ne les cherche.
+    fn dans(
+        utiles: &HashSet<TileId>,
+        unites: &Query<Visible>,
+        abordables: &[Abordable],
+        lumieres: &Lumieres,
+    ) -> Presents {
+        let vu = |numero: u32, pos: Pos, hauteur: f32| {
+            let tile = pos.normalized().tile;
+            utiles.contains(&tile).then(|| (tile, (numero, pos, hauteur, lumieres.eclaire(pos))))
+        };
+        // [`Presents::autour`] range par numéro ceux qu'il rend.
+        let a_terre = parcourir(unites, |(u, m, p)| {
+            let (pos, hauteur) = p.map_or((m.pos, 0.0), |p| (p.tour, p.hauteur));
+            vu(u.numero, pos, hauteur)
+        });
+        let mut par_tile: HashMap<TileId, Vec<Humain>> = HashMap::default();
+        let a_bord = abordables.iter().filter_map(|x| vu(x.numero, x.entree, 0.0));
+        for (tile, x) in a_terre.into_iter().chain(a_bord) {
+            par_tile.entry(tile).or_default().push(x);
         }
         Presents(par_tile)
     }
 
-    /// Ceux qui sont dans la tile `t` ou à moins de `portee` m d'elle (de côté), dans leur ordre.
+    /// Ceux qui sont dans la tile `t` ou à moins de `portee` m d'elle (de côté), par numéro.
     fn autour(&self, t: TileId, portee: f32) -> Vec<VuDe> {
-        let n = (portee / TILE_SIZE).ceil() as i32;
-        let voisines = (-n..=n).flat_map(|dy| (-n..=n).map(move |dx| TileId { ix: t.ix + dx, iy: t.iy + dy }));
         let centre = Pos { tile: t, local: [0.0; 2] };
         let bord = TILE_SIZE / 2.0 + portee;
-        let vu = |&(rang, x): &(u32, Humain)| {
+        let vu = |&x: &Humain| {
             let v = centre.vector_to(x.1);
-            (v[0].abs() < bord && v[1].abs() < bord).then_some((rang, (x, v)))
+            (v[0].abs() < bord && v[1].abs() < bord).then_some((x, v))
         };
-        let mut proches: Vec<(u32, VuDe)> = voisines.filter_map(|v| self.0.get(&v)).flatten().filter_map(vu).collect();
-        proches.sort_unstable_by_key(|x| x.0);
-        proches.into_iter().map(|x| x.1).collect()
+        let mut proches: Vec<VuDe> =
+            voisines(t, portee).filter_map(|v| self.0.get(&v)).flatten().filter_map(vu).collect();
+        proches.sort_unstable_by_key(|x| x.0.0);
+        proches
     }
 }
 
@@ -263,21 +271,23 @@ pub fn percevoir(
     (unites, embarcations, colonies): (Query<Visible>, Embarcations, Res<Colonies>),
     mut tiles: Query<(&TileActive, &mut Zombies)>,
 ) {
-    let h = humains(&unites, &embarcations.abordables(), &lumieres);
-    if h.is_empty() && bruits.0.is_empty() && colonies.est_vide() {
+    let abordables = embarcations.abordables();
+    if unites.is_empty() && abordables.is_empty() && bruits.0.is_empty() && colonies.est_vide() {
         tiles.iter_mut().for_each(|(_, mut z)| z.eveil = Eveil::default());
         return;
     }
     let g = grille(&actives, &tiles);
     let portee = catalogue.zombies().iter().map(|z| z.portee_vue).fold(0.0f32, f32::max);
+    // Dans une tile vide, qui entre à ce tick veille : on n'y a cherché personne.
+    let peuplees = peuplees(&mut tiles, |z| z.eveil = Eveil::PARTOUT);
     let presents = {
         let _m = crate::mesure!("percevoir:ranger");
-        Presents::new(h)
+        let utiles = peuplees.iter().flat_map(|(tile, _)| voisines(tile.id, portee)).collect();
+        Presents::dans(&utiles, &unites, &abordables, &lumieres)
     };
     let t = tick.0;
     let ciel = Ciel::new(t, &horloge, &meteo);
-    // Dans une tile vide, qui entre à ce tick veille : on n'y a cherché personne.
-    par_tile(peuplees(&mut tiles, |z| z.eveil = Eveil::PARTOUT), |tile, z| {
+    par_tile(peuplees, |tile, z| {
         let _m = crate::mesure!("percevoir:tile");
         let centre = Pos { tile: tile.id, local: [0.0; 2] };
         // Humains assez près de la tile pour être vus, et leur vecteur depuis le centre. Les colons sont
@@ -524,7 +534,7 @@ pub fn contacts(
     // Les humains entrés dans un bâtiment ne sont pas mordus devant la porte : les zombies y
     // entrent ([`super::batiments`]) ; ceux d'une tour de guet non plus, tant qu'elle tient.
     let exposee = |(u, m): &(&Unite, &Mobile)| ouvert(u).map_or_else(|| !tranquille(m.pos), |ouvert| ouvert && seconde);
-    let mut liste: Vec<(&Unite, &Mobile)> = unites.iter().filter(exposee).collect();
+    let mut liste: Vec<(&Unite, &Mobile)> = parcourir(&unites, |x| exposee(&x).then_some(x));
     liste.sort_unstable_by_key(|x| x.0.numero);
     for (u, m) in liste {
         let morsure = |genre| Morsure { unite: u.numero, genre };

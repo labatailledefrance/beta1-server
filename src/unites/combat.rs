@@ -94,15 +94,16 @@ use beta1_common::vue::Conditions;
 
 use super::{ABord, Intention, Mobile, Unite};
 use crate::aeronefs::{Aeronef, Vol};
-use crate::app::{DT, ScenarioEnCours, Tick};
+use crate::app::{DT, ScenarioEnCours, Tick, a_son_tour};
 use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, MunitionArme, TypeArme};
+use crate::horaire;
 use crate::incendies::fumee::Voiles;
 use crate::incendies::{self, Allumage, Flammes};
 use crate::logistique::{Demande, Demandeur};
 use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navires::{Nage, Navire};
-use crate::paquets::en_parallele;
+use crate::paquets::{en_parallele, parcourir};
 use crate::routes::grille::Grille;
 use crate::tiles::{TileActive, TilesActives};
 use crate::zombies::{Etat, Zombie, Zombies};
@@ -389,15 +390,35 @@ struct Indexe {
     en_feu: bool,
 }
 
-/// Zombies d'une tile, rangés par case de l'index (j × 20 + i) : ceux de la case `c` vont de `debuts[c]` à `debuts[c + 1]`.
+/// Zombies d'une tile. Ceux qui errent sont à part : presque tous, et on ne les vise que de près.
 struct Cases {
+    errants: Rangees,
+    autres: Rangees,
+}
+
+impl Cases {
+    fn new(liste: &[Zombie]) -> Cases {
+        let ranger = |errance: bool| {
+            Rangees::new(liste.iter().filter(|z| (z.etat == Etat::Errance) == errance).collect::<Vec<_>>().as_slice())
+        };
+        Cases { errants: ranger(true), autres: ranger(false) }
+    }
+}
+
+/// Des zombies d'une tile, rangés par case de l'index (j × 20 + i) : ceux de la case `c` vont de `debuts[c]` à
+/// `debuts[c + 1]`. Vide : sans case.
+#[derive(Default)]
+struct Rangees {
     debuts: Vec<u32>,
     zombies: Vec<Indexe>,
 }
 
-impl Cases {
+impl Rangees {
     /// Tri par comptage : on compte les zombies de chaque case, puis chacun va à sa place, dans l'ordre de la tile.
-    fn new(liste: &[Zombie]) -> Cases {
+    fn new(liste: &[&Zombie]) -> Rangees {
+        if liste.is_empty() {
+            return Rangees::default();
+        }
         let c = |v: f32| (((v + 500.0) / CASE_INDEX) as usize).min(CASES_INDEX - 1);
         let cases: Vec<usize> = liste.iter().map(|z| c(z.local[1]) * CASES_INDEX + c(z.local[0])).collect();
         let mut debuts = vec![0; CASES_INDEX * CASES_INDEX + 1];
@@ -416,14 +437,26 @@ impl Cases {
             zombies[places[c] as usize] = Indexe { local: z.local, id: z.id, errance, en_feu: z.brule > 0 };
             places[c] += 1;
         }
-        Cases { debuts, zombies }
+        Rangees { debuts, zombies }
     }
 
-    /// Ceux des cases `i0` à `i1` de la rangée `j` : elles se suivent.
-    fn rangee(&self, j: usize, (i0, i1): (usize, usize)) -> &[Indexe] {
-        let debut = |i: usize| self.debuts[j * CASES_INDEX + i] as usize;
-        &self.zombies[debut(i0)..debut(i1 + 1)]
+    /// Ceux des cases que touche le carré de côté 2 `rayon` autour de `c` (repère de la tile, m).
+    fn dans(&self, c: [f32; 2], rayon: f32) -> impl Iterator<Item = &Indexe> {
+        let borne = |v: f32| (((v + 500.0) / CASE_INDEX).floor() as i32).clamp(0, CASES_INDEX as i32 - 1) as usize;
+        let dehors = rayon <= 0.0 || self.zombies.is_empty() || !touche(c, rayon);
+        let rangees = if dehors { 0..0 } else { borne(c[1] - rayon)..borne(c[1] + rayon) + 1 };
+        let (i0, i1) = (borne(c[0] - rayon), borne(c[0] + rayon));
+        // Les cases d'une rangée se suivent.
+        rangees.flat_map(move |j| {
+            let debut = |i: usize| self.debuts[j * CASES_INDEX + i] as usize;
+            &self.zombies[debut(i0)..debut(i1 + 1)]
+        })
     }
+}
+
+/// Le carré de côté 2 `rayon` autour de `c` touche la tile dans le repère de laquelle il est (m).
+fn touche(c: [f32; 2], rayon: f32) -> bool {
+    c[0].abs() <= 500.0 + rayon && c[1].abs() <= 500.0 + rayon
 }
 
 /// Zombies des tiles actives rangés par cases de 50 m, construit tile par tile
@@ -433,50 +466,57 @@ impl Cases {
 /// premier qui a besoin d'une tile la range, les autres l'attendent.
 #[derive(Default)]
 struct IndexZombies {
-    tiles: Mutex<HashMap<TileId, Arc<OnceLock<Cases>>>>,
+    tiles: Mutex<HashMap<TileId, ARanger>>,
     /// Tiles où il y a des zombies, à tant de tiles au plus de celle d'où l'on cherche. Toute une garnison cherche depuis
     /// les mêmes, souvent pour rien.
     peuplees: Mutex<HashMap<(TileId, i32), Peuplees>>,
 }
 
+/// Les zombies d'une tile, rangés à la première recherche qui la touche.
+type ARanger = Arc<OnceLock<Cases>>;
+
 /// Des tiles où il y a des zombies, partagées entre les recherches.
-type Peuplees = Arc<Vec<(TileId, Entity)>>;
+type Peuplees = Arc<Vec<(TileId, Entity, ARanger)>>;
 
 impl IndexZombies {
-    /// Zombies à moins de `rayon` de `p`.
-    fn autour(&self, p: Pos, rayon: f32, actives: &TilesActives, zombies: &Query<&Zombies>) -> Vec<Proche> {
+    /// Zombies à moins de `rayon` de `p`, et de `errants` s'ils errent.
+    fn autour(
+        &self,
+        p: Pos,
+        (rayon, errants): (f32, f32),
+        actives: &TilesActives,
+        zombies: &Query<&Zombies>,
+    ) -> Vec<Proche> {
         let n = (rayon / 1000.0).ceil() as i32 + 1;
         let mut peuplees = self.peuplees.lock().unwrap_or_else(PoisonError::into_inner);
         let voisines = peuplees.entry((p.tile, n)).or_insert_with(|| {
             let carre = (-n..=n).flat_map(|dx| (-n..=n).map(move |dy| (dx, dy)));
             let tiles = carre.map(|(dx, dy)| TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy });
             let peuplee = |e: Entity| zombies.get(e).is_ok_and(|z| !z.liste.is_empty());
-            Arc::new(tiles.filter_map(|t| Some((t, *actives.0.get(&t)?))).filter(|x| peuplee(x.1)).collect())
+            let peuplees = tiles.filter_map(|t| Some((t, *actives.0.get(&t)?))).filter(|x| peuplee(x.1));
+            let mut a_ranger = self.tiles.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::new(peuplees.map(|(t, e)| (t, e, a_ranger.entry(t).or_default().clone())).collect())
         });
         let voisines = voisines.clone();
         drop(peuplees);
         let mut v = Vec::new();
-        for &(tile, e) in voisines.iter() {
-            // Point dans le repère de la tile : cases qui touchent le carré du rayon.
+        for &(tile, e, ref cases) in voisines.iter() {
+            // Le point, dans le repère de la tile.
             let c = Pos { tile, local: [0.0; 2] }.vector_to(p);
-            if c[0].abs() > 500.0 + rayon || c[1].abs() > 500.0 + rayon {
+            if !touche(c, rayon.max(errants)) {
                 continue;
             }
             let Ok(z) = zombies.get(e) else { continue };
-            let borne = |v: f32| (((v + 500.0) / CASE_INDEX).floor() as i32).clamp(0, CASES_INDEX as i32 - 1) as usize;
-            let cases = self.tiles.lock().unwrap_or_else(PoisonError::into_inner).entry(tile).or_default().clone();
             let cases = cases.get_or_init(|| {
                 let _m = crate::mesure!("index:cases");
                 Cases::new(&z.liste)
             });
-            for j in borne(c[1] - rayon)..=borne(c[1] + rayon) {
-                for z in cases.rangee(j, (borne(c[0] - rayon), borne(c[0] + rayon))) {
+            for (rangees, r) in [(&cases.autres, rayon), (&cases.errants, errants)] {
+                v.extend(rangees.dans(c, r).filter_map(|z| {
                     let pos = Pos { tile, local: z.local };
                     let d = p.distance(pos);
-                    if d < rayon {
-                        v.push(Proche { d, tile, id: z.id, pos, errance: z.errance, en_feu: z.en_feu });
-                    }
-                }
+                    (d < r).then_some(Proche { d, tile, id: z.id, pos, errance: z.errance, en_feu: z.en_feu })
+                }));
             }
         }
         v
@@ -655,7 +695,8 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &IndexZombies) -> Option<
     let proches = {
         let _a = crate::mesure!("chercher:autour");
         // Sans lumière, rien ne se voit de plus loin que dans le noir.
-        index.autour(p, portees[usize::from(!m.vue.2.est_vide())], m.actives, m.zombies)
+        let k = usize::from(!m.vue.2.est_vide());
+        index.autour(p, (portees[k], portees_errants[k].min(portees[k])), m.actives, m.zombies)
     };
     let _f = crate::mesure!("chercher:filtre");
     // Contrôles bon marché d'abord (portée, secteur, déjà en feu) ; les autres (abattus et
@@ -686,7 +727,7 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &IndexZombies) -> Option<
         }
         if groupe {
             let n = index
-                .autour(q, m.rayon, m.actives, m.zombies)
+                .autour(q, (m.rayon, m.rayon), m.actives, m.zombies)
                 .iter()
                 .filter(|z| !m.condamnes.contient((z.tile, z.id), false))
                 .count();
@@ -811,25 +852,29 @@ fn passagers_qui_tirent<'a>(
     passagers: &'a mut Query<Passager, SansPlace>,
 ) -> Vec<Tireur<'a>> {
     // Par véhicule d'où l'on tire : où il est, s'il roule, et combien y tirent encore.
-    let tirables = toutes.iter().filter_map(|(u, m)| {
+    let tirables = parcourir(toutes, |(u, m)| {
         let n = catalogue.unite(u.genre)?.vehicule.as_ref()?.tireurs;
         (n > 0 && !avaries.detruit(u.numero)).then_some((u.numero, (m.pos, !crate::vehicules::a_l_arret(m), n)))
     });
-    let mut bords: std::collections::BTreeMap<u32, (Pos, bool, u16)> = tirables.collect();
+    let mut bords: std::collections::BTreeMap<u32, (Pos, bool, u16)> = tirables.into_iter().collect();
     if bords.is_empty() {
         return Vec::new();
     }
-    // Des dizaines de milliers d'hommes sont à bord de la flotte, ceux d'un même navire à la suite.
-    let mut dernier = (0, bords.contains_key(&0));
-    let mut y_tire = |vehicule: u32| {
-        if dernier.0 != vehicule {
-            dernier = (vehicule, bords.contains_key(&vehicule));
-        }
-        dernier.1
-    };
-    let mut liste: Vec<_> = passagers.iter_mut().filter(|(_, b, ..)| y_tire(b.vehicule)).collect();
+    // Des dizaines de milliers d'hommes sont à bord de la flotte : chaque thread en relit une part.
+    let mut releves = Parallel::<Vec<PassagerArme<'a>>>::default();
+    let lots = BatchingStrategy::new().min_batch_size(LOT_TIREURS);
+    passagers.par_iter_mut().batching_strategy(lots).for_each_init(
+        || releves.borrow_local_mut(),
+        |releves, x| {
+            if bords.contains_key(&x.1.vehicule) {
+                releves.push(x);
+            }
+        },
+    );
+    let mut liste: Vec<PassagerArme> = Vec::new();
+    releves.drain_into(&mut liste);
     liste.sort_unstable_by_key(|x| x.0.numero);
-    let tireur = |(u, b, mut feu, sante): (&Unite, &ABord, Mut<'a, Feu>, Option<&crate::sante::Sante>)| {
+    let tireur = |(u, b, mut feu, sante): PassagerArme<'a>| {
         let (pos, en_mouvement, reste) = bords.get_mut(&b.vehicule)?;
         let ty = catalogue.unite(u.genre)?;
         let a_balles = |d: &crate::catalogue::Dotation| {
@@ -875,6 +920,8 @@ fn piles(sante: Option<&crate::sante::Sante>) -> f32 {
 
 /// Un passager, d'un véhicule ou d'autre chose.
 type Passager = (&'static Unite, &'static ABord, &'static mut Feu, Option<&'static crate::sante::Sante>);
+/// Le même, tel que la requête le rend.
+type PassagerArme<'a> = (&'a Unite, &'a ABord, Mut<'a, Feu>, Option<&'a crate::sante::Sante>);
 /// Il n'est ni au sol ni un aéronef.
 type SansPlace = (Without<Mobile>, Without<Aeronef>);
 
@@ -1315,7 +1362,7 @@ pub fn arriver(
     for c in arrives {
         let tues: Vec<(TileId, u32)> = if c.rayon > 0.0 {
             impacts.write(Impact { pos: c.impact, rayon: c.rayon });
-            let mut pris = index.autour(c.impact, c.rayon, &actives, &zombies);
+            let mut pris = index.autour(c.impact, (c.rayon, c.rayon), &actives, &zombies);
             pris.sort_by(|a, b| a.d.total_cmp(&b.d).then(a.id.cmp(&b.id)));
             pris.into_iter()
                 .filter(|z| {
@@ -1367,7 +1414,7 @@ pub fn demander_munitions(
     aeronefs: Query<(&Aeronef, &Vol, &Feu)>,
     mut demandes: MessageWriter<Demande>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE_REAPPRO) {
+    if !a_son_tour(tick.0, PERIODE_REAPPRO, horaire::MUNITIONS) {
         return;
     }
     // La plupart ne manquent de rien : seules celles qui demandent se rangent.
@@ -1711,27 +1758,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn l_index_range_chaque_zombie_dans_sa_case_et_dans_l_ordre() {
+    fn l_index_rend_tous_ceux_du_rayon_les_errants_a_part() {
         let tirage = |id: u32, k: u64| uniform(hash3(7, u64::from(id), k)) * 1000.0 - 500.0;
         let genre = crate::catalogue::IdZombie(0);
         let mut liste: Vec<Zombie> =
             (0..3000).map(|id| Zombie::new(id, genre, [tirage(id, 0), tirage(id, 1)], 0.0)).collect();
         // Aux quatre coins, à l'arrondi près : la dernière case les prend.
         liste.extend([[-500.0, -500.0], [500.0, 500.0]].map(|local| Zombie::new(9_999, genre, local, 0.0)));
+        for z in liste.iter_mut().filter(|z| z.id.is_multiple_of(3)) {
+            z.etat = Etat::Chasse;
+        }
         let cases = Cases::new(&liste);
-        let mut vus = 0;
-        for j in 0..CASES_INDEX {
-            let une_a_une: usize = (0..CASES_INDEX).map(|i| cases.rangee(j, (i, i)).len()).sum();
-            assert_eq!(cases.rangee(j, (0, CASES_INDEX - 1)).len(), une_a_une);
-            for i in 0..CASES_INDEX {
-                let dedans = |x: f32, k: usize| ((x + 500.0) / CASE_INDEX).min(CASES_INDEX as f32 - 1.0) as usize == k;
-                let attendus = liste.iter().filter(|z| dedans(z.local[0], i) && dedans(z.local[1], j)).map(|z| z.id);
-                let trouves: Vec<u32> = cases.rangee(j, (i, i)).iter().map(|z| z.id).collect();
-                vus += trouves.len();
-                assert_eq!(trouves, attendus.collect::<Vec<_>>(), "case ({i}, {j})");
+        // Au milieu, à cheval sur un coin, depuis une voisine, hors de portée, plus large que la tile, et nul.
+        let recherches =
+            [([0.0, 0.0], 120.0), ([-480.0, 510.0], 90.0), ([700.0, 20.0], 260.0), ([-2_000.0, 0.0], 300.0)];
+        for (c, rayon) in recherches.into_iter().chain([([12.0, -33.0], 2_000.0), ([0.0, 0.0], 0.0)]) {
+            let pres = |l: [f32; 2]| (l[0] - c[0]).hypot(l[1] - c[1]) < rayon;
+            for (rangees, errance) in [(&cases.errants, true), (&cases.autres, false)] {
+                let attendus = liste.iter().filter(|z| (z.etat == Etat::Errance) == errance && pres(z.local));
+                let mut attendus: Vec<u32> = attendus.map(|z| z.id).collect();
+                let mut trouves: Vec<u32> = rangees.dans(c, rayon).filter(|z| pres(z.local)).map(|z| z.id).collect();
+                attendus.sort_unstable();
+                trouves.sort_unstable();
+                assert_eq!(trouves, attendus, "à {rayon} m de {c:?}, errants : {errance}");
             }
         }
-        assert_eq!(vus, liste.len());
+        assert_eq!([&cases.errants, &cases.autres].map(|r| r.dans([0.0; 2], 1_000.0).count()), [2_000, 1_002]);
     }
 
     #[test]
