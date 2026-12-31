@@ -99,7 +99,7 @@ fn classe(a: &App, id: &str) -> u64 {
     1 << a.world().resource::<Catalogue>().id_itineraire(id).unwrap().0
 }
 
-/// Coupe l'arête du milieu à ces classes ; le réseau bascule une seconde après.
+/// Coupe l'arête du milieu à ces classes ; le réseau bascule [`DELAI`] après.
 fn couper(a: &mut App, cause: u64, classes: u64) {
     a.world_mut().resource_mut::<Coupures>().poser(Cause::Cratere(cause), vec![(COUPEE, classes)]);
 }
@@ -144,12 +144,23 @@ fn prochain(a: &mut App, version: u32, delai: u64) -> Trajet {
 #[test]
 fn coupe_pendant_son_calcul_un_trajet_est_refait() {
     let mut a = monde();
-    partir(&mut a);
-    app::avancer_de(&mut a, 3);
-    let premier = pret_au(&a).expect("un calcul en cours");
+    let bascule = |a: &App| a.world().resource::<Coupures>().appliquees().contains_key(&COUPEE);
+    // L'ordre part assez tard pour que la bascule tombe pendant le calcul, plus court qu'elle : il relit d'abord le terrain
+    // du but, dont la tile s'est endormie faute d'unité.
     couper(&mut a, 1, u64::MAX);
-    app::avancer_de(&mut a, DELAI + 2);
-    assert!(a.world().resource::<Coupures>().appliquees().contains_key(&COUPEE), "le réseau a basculé");
+    app::avancer_de(&mut a, DELAI - DELAI_ACTIVATION - DELAI_CHEMIN / 2);
+    partir(&mut a);
+    for _ in 0..DELAI_ACTIVATION + 5 {
+        if pret_au(&a).is_none() {
+            app::avancer_de(&mut a, 1);
+        }
+    }
+    let premier = pret_au(&a).expect("un calcul en cours");
+    assert!(!bascule(&a), "le calcul part sur le réseau d'avant");
+    while !bascule(&a) && a.world().resource::<Tick>().0 + 1 < premier {
+        app::avancer_de(&mut a, 1);
+    }
+    assert!(bascule(&a), "le réseau a basculé");
     assert_eq!(pret_au(&a), Some(premier), "avant la fin du calcul");
     while a.world().resource::<Tick>().0 < premier {
         app::avancer_de(&mut a, 1);

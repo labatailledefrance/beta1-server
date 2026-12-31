@@ -31,8 +31,10 @@ use crate::app::Tick;
 use crate::catalogue::{Catalogue, ClasseItineraire};
 use crate::explosions::Eclair;
 
-/// Délai entre le lancement d'une application des coupures et sa bascule : 1 s.
-pub const DELAI: u64 = crate::app::secondes(1);
+/// Délai entre le lancement d'une application des coupures et sa bascule : 10 s. Une arête coupée haut dans la hiérarchie
+/// de la France en fait reprendre des milliers de nœuds, cinq secondes quand le serveur est chargé : la simulation ne doit
+/// pas attendre.
+pub const DELAI: u64 = crate::app::secondes(10);
 
 /// Distance au-delà du rayon d'un cratère où chercher les chaussées qu'il touche (m) : la
 /// demi-largeur des plus larges.
