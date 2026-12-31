@@ -11,7 +11,7 @@ use beta1_common::protocol::Consigne;
 
 use super::combat::Feu;
 use super::trajet::Trajet;
-use super::{Dedans, Mobile, Mordue, Ordre, Postee, Unite, en_place};
+use super::{Dedans, Mobile, Mordue, Motorises, Ordre, Postee, Unite, en_place};
 use crate::app::{Tick, a_son_tour, secondes};
 use crate::batiments::{self, Degats, FeuxBatiments};
 use crate::catalogue::{Catalogue, IdUnite};
@@ -67,7 +67,7 @@ pub(super) fn abriter(
         Query<&Zombies>,
         Res<ZombiesDedans>,
     ),
-    (feux, degats): (Res<FeuxBatiments>, Res<Degats>),
+    (feux, degats, motorises): (Res<FeuxBatiments>, Res<Degats>, Res<Motorises>),
     unites: Query<Etats>,
     vehicules: Query<(&Unite, &Mobile, &Passagers)>,
     occupants: Query<&Dedans>,
@@ -80,7 +80,7 @@ pub(super) fn abriter(
     for d in &occupants {
         *occupes.entry((d.tile, d.batiment)).or_default() += 1;
     }
-    for (numero, g) in groupes(tick.0, &catalogue, &unites) {
+    for (numero, g) in groupes(tick.0, &catalogue, &motorises, &unites) {
         if g.occupe || !g.au_combat {
             continue;
         }
@@ -134,8 +134,8 @@ pub(super) fn abriter(
     }
 }
 
-/// Les groupes à pied, par numéro de formation.
-fn groupes(tick: u64, catalogue: &Catalogue, unites: &Query<Etats>) -> BTreeMap<u32, Groupe> {
+/// Les groupes à pied, par numéro de formation. Celui qui attend son véhicule n'est pas sans ordre.
+fn groupes(tick: u64, catalogue: &Catalogue, motorises: &Motorises, unites: &Query<Etats>) -> BTreeMap<u32, Groupe> {
     let mut groupes: BTreeMap<u32, Groupe> = BTreeMap::new();
     for (u, m, (o, trajet), feu, mordue, dedans, postee) in unites {
         if catalogue.est_vehicule(u.genre) {
@@ -147,7 +147,7 @@ fn groupes(tick: u64, catalogue: &Catalogue, unites: &Query<Etats>) -> BTreeMap<
             continue;
         };
         g.membres.push((u.rang, u.numero, u.genre, m.pos));
-        g.occupe |= !en_place(o, trajet) || dedans || postee;
+        g.occupe |= !en_place(o, trajet) || dedans || postee || motorises.emmene(u.numero);
         g.au_combat |= feu.is_some_and(|f| f.total() > 0 && f.dernier() + COMBAT_RECENT > tick)
             || mordue.is_some_and(|x| x.depuis + COMBAT_RECENT > tick);
     }

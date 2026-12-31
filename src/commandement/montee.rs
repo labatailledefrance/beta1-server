@@ -76,6 +76,12 @@ impl Organigramme {
         std::iter::successors(Some(n), |x| self.formations.get(x)?.parent).take(self.formations.len() + 1)
     }
 
+    /// La formation `n`, puis celles au-dessus d'elle dont elle partage les véhicules : jusqu'à la compagnie.
+    pub(crate) fn cadres(&self, n: u32) -> Vec<u32> {
+        let partage = |x: &u32| self.formations.get(x).is_some_and(|f| f.echelon <= Echelon::Compagnie);
+        self.lignee(n).enumerate().filter(|(k, x)| *k == 0 || partage(x)).map(|x| x.1).collect()
+    }
+
     /// La formation d'`echelon` dont est `n`, si elle partage ses véhicules : une compagnie au plus, ou sous `chef`, qui a
     /// reçu l'ordre.
     fn cadre(&self, n: u32, echelon: Echelon, chef: Option<u32>) -> Option<u32> {
