@@ -18,9 +18,10 @@ use beta1_common::marees::{Arguments, Marees};
 use super::refuge::{self, Autour, Groupes, Menacee, Tenue};
 use super::trajet::Trajet;
 use super::{Dedans, Deplacement, Mobile, Ordre, Unite, ecarter, traitement};
-use crate::app::{Phase, Tick, secondes};
+use crate::app::{Phase, Tick, a_son_tour, secondes};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::etat::Inscrire;
+use crate::horaire;
 use crate::meteo::Horloge;
 use crate::sante::{Deces, Sante};
 use crate::tiles::terrain::{P_EAU, P_PIETON, Terrain, a_pied, case};
@@ -180,7 +181,7 @@ fn noyer(
     mut surprises: ResMut<Surprises>,
     (mut noyes, mut deces): (MessageWriter<Noye>, MessageWriter<Deces>),
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::NOYADE) {
         return;
     }
     let Some(marees) = donnees.0.as_deref().and_then(|p| p.marees.as_ref()) else { return };

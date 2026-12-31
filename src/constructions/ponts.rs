@@ -77,10 +77,15 @@ fn module(catalogue: &Catalogue, c: &Construction) -> Option<Emprise> {
 }
 
 /// Des bâtisseurs peuvent travailler au module `c` d'un pont flottant : à bâtir, il touche la berge ou un module
-/// bâti ; à démonter, aucun de ceux qui le touchent n'a été posé après lui. Toujours, pour une autre construction.
-pub fn a_son_tour(catalogue: &Catalogue, c: &Construction, toutes: &[&Construction]) -> bool {
+/// bâti ; à démonter, aucun de ceux qui le touchent n'a été posé après lui. Toujours, pour une autre construction, sans
+/// que `toutes` soit demandé.
+pub fn a_son_tour<'a>(
+    catalogue: &Catalogue,
+    c: &Construction,
+    toutes: impl FnOnce() -> &'a [&'a Construction],
+) -> bool {
     let Some(e) = module(catalogue, c) else { return true };
-    let mut voisins = toutes.iter().filter(|o| module(catalogue, o).is_some_and(|m| pont::se_suivent(&e, &m)));
+    let mut voisins = toutes().iter().filter(|o| module(catalogue, o).is_some_and(|m| pont::se_suivent(&e, &m)));
     match c.ouvrage() {
         Some(Ouvrage::Batir) => c.appuis.berge || voisins.any(|o| o.batie()),
         Some(Ouvrage::Demonter) => voisins.all(|o| o.numero < c.numero),
@@ -185,7 +190,7 @@ mod tests {
 
     fn tour(catalogue: &Catalogue, c: &[Construction]) -> Vec<u32> {
         let toutes: Vec<&Construction> = c.iter().collect();
-        toutes.iter().filter(|c| a_son_tour(catalogue, c, &toutes)).map(|c| c.numero).collect()
+        toutes.iter().filter(|c| a_son_tour(catalogue, c, || &toutes[..])).map(|c| c.numero).collect()
     }
 
     #[test]

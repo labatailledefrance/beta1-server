@@ -109,7 +109,7 @@ impl Shared {
             "joueurs_max": (self.joueurs_max > 0).then_some(self.joueurs_max),
             "cadence": self.cadence(),
             "tiles_actives": self.tiles_actives.load(Ordering::Relaxed),
-            "partie": self.controle().map(|c| self.partie(&c)),
+            "partie": self.controle().map(|c| self.partie(&c.etat)),
         })
         .to_string()
     }

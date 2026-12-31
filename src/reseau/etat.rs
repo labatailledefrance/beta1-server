@@ -37,7 +37,7 @@ use crate::aeronefs::navette::NavetteLargage;
 use crate::aeronefs::pont::{SurPont, en_haute_mer};
 use crate::aeronefs::{Aeronef, Cellule, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::alertes::Alertes;
-use crate::app::{Phase, Tick, secondes};
+use crate::app::{Phase, Tick, a_son_tour, secondes};
 use crate::arbres::Abattis;
 use crate::batiments::Degats;
 use crate::catalogue::Catalogue;
@@ -51,6 +51,7 @@ use crate::corps::Corps;
 use crate::energie::{Courant, EnergieVue};
 use crate::explosions::Eclair;
 use crate::frappes::{BombeEnVol, BombesEnVol};
+use crate::horaire;
 use crate::incendies::Incendies;
 use crate::lieux::Lieux;
 use crate::logistique::{Cargaison, conteneurs_vus, emballes_vus, lots_vus};
@@ -548,7 +549,7 @@ fn voir_logistique(
                 .collect(),
         );
     }
-    if tick.0.is_multiple_of(PERIODE_DEPOTS) {
+    if a_son_tour(tick.0, PERIODE_DEPOTS, horaire::DEPOTS) {
         let vehicules = a_bord.0.iter().map(|(u, b)| (u.numero, b.vehicule));
         let embarques: BTreeMap<u32, u32> = vehicules.chain(a_bord.1.iter().map(|(n, e)| (n.numero, e.0))).collect();
         if *vue.embarques != embarques {
@@ -775,6 +776,7 @@ fn broadcast_state(
         actions: actions.0.clone(),
         transports: transports.0.clone(),
         positions: None,
+        rangs: super::Rangs::default(),
         nucleaires: Arc::new(nucleaires.0.clone()),
         votants: votants.0.len().min(usize::from(u16::MAX)) as u16,
         votes: v.votes.clone(),
@@ -799,7 +801,7 @@ fn broadcast_state(
         inst.habitants = habitants_vus(&colonies, &mut v.habitants);
         inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
         inst.positions =
-            Some(Arc::new(positions(tick.0, (&inst.unites, &inst.aeronefs), (&inst.navires, &inst.trains)).encode()));
+            Some(positions(tick.0, (&inst.unites, &inst.aeronefs), (&inst.navires, &inst.trains)).encode().into());
         inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
     }
     let joueurs = shared.0.client_count().min(usize::from(u16::MAX)) as u16;
@@ -839,11 +841,7 @@ fn feux_vus(shared: &SharedRes, incendies: &Incendies, vus: &mut Feux) -> Option
         if f.version == 0 {
             continue;
         }
-        let c = Pos { tile: t, local: [0.0; 2] };
-        if !vues.iter().any(|v| v.distance(c) <= RAYON_FEUX + 1500.0) {
-            continue;
-        }
-        if vus.get(&t).is_none_or(|(v, _)| *v != f.version) {
+        if vus.get(&t).is_none_or(|(v, _)| *v != f.version) && vues.autour(t, RAYON_FEUX + 1500.0) {
             let etat = FeuTile {
                 tile: t,
                 en_feu: f.en_feu.plages(),

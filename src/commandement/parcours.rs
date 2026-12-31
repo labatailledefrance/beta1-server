@@ -28,12 +28,11 @@ use super::{Cible, Membres, OrdreRecu, Organigramme};
 use crate::aeronefs::Aeronef;
 use crate::aeronefs::passages::Passages;
 use crate::app::{Tick, a_son_tour, secondes};
+use crate::horaire;
 use crate::unites::{Mobile, OrdreJoueur, Unite};
 
 /// Période du suivi des parcours.
 const PERIODE: u64 = secondes(1);
-/// Son tour dans la seconde ([`a_son_tour`]).
-const DECALAGE: u64 = 6;
 /// Attente au plus des derniers à chaque point, depuis l'arrivée du premier.
 pub const ATTENTE: u64 = secondes(60);
 
@@ -112,7 +111,7 @@ pub struct Releve;
 
 /// Condition de [`Releve`].
 pub(super) fn a_relever(tick: Res<Tick>, suivis: Res<ParcoursSuivis>) -> bool {
-    a_son_tour(tick.0, PERIODE, DECALAGE) && !suivis.0.is_empty()
+    a_son_tour(tick.0, PERIODE, horaire::PARCOURS) && !suivis.0.is_empty()
 }
 
 /// Suite du parcours de chaque unité et de chaque navire qui en suit un, montrée au client avec
@@ -263,7 +262,7 @@ pub(super) fn avancer(
     mut ordres: MessageWriter<OrdreJoueur>,
 ) {
     let arrivees: BTreeMap<u32, bool> = marches.read().map(|m| (m.numero, m.arrivee)).collect();
-    if !a_son_tour(tick.0, PERIODE, DECALAGE) || suivis.0.is_empty() {
+    if !a_son_tour(tick.0, PERIODE, horaire::PARCOURS) || suivis.0.is_empty() {
         return;
     }
     let (membres, positions) = constitues.effectifs(&unites);

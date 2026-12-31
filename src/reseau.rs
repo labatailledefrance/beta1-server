@@ -75,6 +75,8 @@ pub mod liaison;
 mod meteo;
 mod proches;
 pub mod recherche;
+mod regards;
+mod reveil;
 pub mod suivi;
 pub mod transports;
 
@@ -88,10 +90,10 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError, TrySendError, bounded};
-use tungstenite::Message;
 use tungstenite::protocol::WebSocketConfig;
+use tungstenite::{Bytes, Message};
 
-use beta1_common::geo::{Pos, TileId};
+use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
     ActionVue, ActivesVues, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, Consigne,
@@ -104,12 +106,14 @@ use beta1_common::protocol::{
 
 use client::Client;
 pub use comptes::{Ecarts, SuiviComptes};
-pub use controle::SuiviControle;
+pub use controle::{ControlePublie, SuiviControle};
 pub use depots::{DepotsVus, depots_vus};
 pub use http::{FORMAT_ETAT, MAGIQUE_CATALOGUE};
 pub use itineraires::{Itineraires, SuiviItineraires};
-pub use proches::SuiviUnites;
+pub use proches::{Rangs, SuiviUnites};
 pub use recherche::SuiviRecherche;
+pub use regards::Regards;
+use reveil::Creneaux;
 pub use suivi::Suivi;
 pub use transports::SuiviTransports;
 
@@ -145,8 +149,6 @@ pub const QUEUE_DEPTH: usize = 16;
 const FILE_URGENTS: usize = 128;
 /// États en attente au plus quand un client reprend sa lecture : au-delà, seul le dernier lui dit encore quelque chose.
 const ETATS_EN_RETARD: usize = 4;
-/// Attente maximale d'un message du client avant de vider sa send queue.
-const ATTENTE_LECTURE: Duration = Duration::from_millis(5);
 /// Période des densités (ticks) : toutes les 2 s.
 pub const PERIODE_DENSITES: u64 = crate::app::secondes(2);
 /// Période des dépôts dans l'instantané (ticks) : 1 s.
@@ -229,7 +231,9 @@ pub struct Instantane {
     pub organigramme: Arc<VueOrganigramme>,
     /// Positions de toutes les unités et de tous les aéronefs, encodées une fois, les
     /// ticks où elles sont envoyées.
-    pub positions: Option<Arc<Vec<u8>>>,
+    pub positions: Option<Bytes>,
+    /// Unités et actions rangées par tile, au premier joueur qui les cherche.
+    pub rangs: Rangs,
     /// Explosions nucléaires de la partie (P-27).
     pub nucleaires: Arc<Vec<beta1_common::protocol::ExplosionNucleaire>>,
     /// Dégâts des bâtiments des tiles touchées, avec leur version (P-27).
@@ -366,8 +370,11 @@ fn tiles_changees<T: Clone>(
     taille: impl Fn(&T) -> usize,
     envoyes: &mut BTreeMap<TileId, u64>,
 ) -> Option<Vec<T>> {
-    let mut proches: Vec<(f32, TileId, u64, &Arc<T>)> = etats
-        .iter()
+    // Le coin d'une tile est à 710 m de son centre, et la vue à une demi-tile du centre de la sienne.
+    let n = ((rayon + 710.0) / TILE_SIZE + 0.5).ceil() as i32;
+    let TileId { ix, iy } = centre.tile;
+    let mut proches: Vec<(f32, TileId, u64, &Arc<T>)> = (ix - n..=ix + n)
+        .flat_map(move |ix| etats.range(TileId { ix, iy: iy - n }..=TileId { ix, iy: iy + n }))
         .filter(|(t, (v, _))| envoyes.get(t) != Some(v))
         .map(|(t, (v, x))| (centre.distance(Pos { tile: *t, local: [0.0; 2] }), *t, *v, x))
         .filter(|(d, ..)| *d <= rayon + 710.0)
@@ -440,8 +447,12 @@ pub fn actions_vues(
     centre: Pos,
     envoyees: &mut (Vec<ActionVue>, Vec<ZoneActive>),
 ) -> Option<ServerMessage> {
-    let mut unites: Vec<(f32, ActionVue)> =
-        inst.actions.unites.iter().map(|(p, a)| (centre.distance(*p), *a)).filter(|x| x.0 <= RAYON_UNITES).collect();
+    let mut unites: Vec<(f32, ActionVue)> = inst
+        .rangs
+        .actions(inst, centre)
+        .map(|(p, a)| (centre.distance(*p), *a))
+        .filter(|x| x.0 <= RAYON_UNITES)
+        .collect();
     if unites.len() > MAX_ACTIONS {
         unites.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.numero.cmp(&b.1.numero)));
         unites.truncate(MAX_ACTIONS);
@@ -573,7 +584,7 @@ pub fn actives_vues(
 /// Ce que la simulation envoie à chaque client.
 #[derive(Clone)]
 struct Envoi {
-    octets: Arc<Vec<u8>>,
+    octets: Bytes,
     zombies: Option<Arc<Instantane>>,
 }
 
@@ -703,6 +714,10 @@ pub struct Shared {
     organigramme: Mutex<Arc<VueOrganigramme>>,
     /// Clients connectés.
     clients: Mutex<Vec<Abonne>>,
+    /// Arrivées et départs : tant qu'il n'y en a pas, les adresses sont les mêmes.
+    mouvements: AtomicU64,
+    /// Calculs des threads des clients, quelques-uns à la fois.
+    creneaux: Creneaux,
     /// Dernier numéro de connexion donné (0 : aucun ; l'auteur d'un ordre interne).
     connexions: AtomicU64,
     ordres: FileOrdres,
@@ -715,7 +730,7 @@ pub struct Shared {
     /// Prévision météo en vigueur.
     meteo: Mutex<Option<Arc<Prevision>>>,
     /// Vue contrôle : dernier état des communes et totaux.
-    controle: Mutex<Option<Arc<crate::controle::EtatControle>>>,
+    controle: Mutex<Option<Arc<ControlePublie>>>,
     /// Scénario joué, donné par `GET /etat`.
     scenario: Mutex<String>,
     /// Cadence du temps (A-02), en pour cent ; 0 : pas encore publiée (100).
@@ -802,10 +817,12 @@ impl Shared {
     }
     /// Publie l'état des communes et les totaux (vue contrôle, bandeau).
     pub fn publier_controle(&self, c: Option<Arc<crate::controle::EtatControle>>) {
-        *self.controle.lock().unwrap_or_else(PoisonError::into_inner) = c;
+        let avant = self.controle();
+        let suivant = c.map(|etat| Arc::new(ControlePublie::suivant(avant.as_deref(), etat)));
+        *self.controle.lock().unwrap_or_else(PoisonError::into_inner) = suivant;
     }
     /// Dernier état des communes publié.
-    pub fn controle(&self) -> Option<Arc<crate::controle::EtatControle>> {
+    pub fn controle(&self) -> Option<Arc<ControlePublie>> {
         self.controle.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
     /// Ce que `f` tire de la prévision en vigueur, à l'heure du tick `tick`.
@@ -819,15 +836,16 @@ impl Shared {
     }
     /// Envoie un message à tous les clients ; retire ceux qui sont partis.
     pub fn broadcast(&self, bytes: Vec<u8>) {
-        self.envoyer(Envoi { octets: Arc::new(bytes), zombies: None });
+        self.envoyer(Envoi { octets: bytes.into(), zombies: None });
     }
     /// Envoie l'état et l'instantané des zombies, que chaque client filtre selon sa vue.
     pub fn broadcast_etat(&self, bytes: Vec<u8>, zombies: Arc<Instantane>) {
         *self.organigramme.lock().unwrap_or_else(PoisonError::into_inner) = zombies.organigramme.clone();
-        self.envoyer(Envoi { octets: Arc::new(bytes), zombies: Some(zombies) });
+        self.envoyer(Envoi { octets: bytes.into(), zombies: Some(zombies) });
     }
     fn envoyer(&self, e: Envoi) {
         let mut c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        let avant = c.len();
         c.retain(|a| match a.file.try_send(e.clone()) {
             Err(TrySendError::Disconnected(_)) => false,
             Err(TrySendError::Full(_)) => {
@@ -836,16 +854,19 @@ impl Shared {
             }
             Ok(()) => true,
         });
-        let mut v = self.vues.lock().unwrap_or_else(PoisonError::into_inner);
-        v.retain(|n, _| c.iter().any(|a| a.connexion == *n));
+        if c.len() < avant {
+            self.mouvements.fetch_add(1, Ordering::Release);
+            let presents: BTreeSet<u64> = c.iter().map(|a| a.connexion).collect();
+            self.vues.lock().unwrap_or_else(PoisonError::into_inner).retain(|n, _| presents.contains(n));
+        }
     }
     /// Centre de la vue du client de la connexion `client`.
     pub fn poser_vue(&self, client: u64, centre: Pos) {
         self.vues.lock().unwrap_or_else(PoisonError::into_inner).insert(client, centre);
     }
     /// Centres des vues des clients connectés.
-    pub fn vues(&self) -> Vec<Pos> {
-        self.vues.lock().unwrap_or_else(PoisonError::into_inner).values().copied().collect()
+    pub fn vues(&self) -> Regards {
+        Regards::new(self.vues.lock().unwrap_or_else(PoisonError::into_inner).values().copied().collect())
     }
     /// Envoie un message au seul client de la connexion `client` (l'auteur d'un ordre), s'il est
     /// encore là, avant les états qui l'attendent ; une file pleine le perd.
@@ -886,6 +907,10 @@ impl Shared {
     /// Retire les demandes et les voix reçues, dans l'ordre d'arrivée.
     pub fn prendre_requetes(&self) -> Vec<crate::dissuasion::RequeteRecue> {
         std::mem::take(&mut *self.requetes.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+    /// Arrivées et départs depuis le démarrage.
+    fn mouvements(&self) -> u64 {
+        self.mouvements.load(Ordering::Acquire)
     }
     /// Adresses des clients connectés, sans doublon.
     pub fn adresses(&self) -> std::collections::BTreeSet<String> {
@@ -933,6 +958,7 @@ impl Shared {
         let connexion = self.connexions.fetch_add(1, Ordering::Relaxed) + 1;
         let abonne = Abonne { connexion, adresse, file, urgents: envoi };
         self.clients.lock().unwrap_or_else(PoisonError::into_inner).push(abonne);
+        self.mouvements.fetch_add(1, Ordering::Release);
         (connexion, Files { etats, urgents })
     }
 }
@@ -943,11 +969,12 @@ thread_local! {
     static ENVOYES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Envoie un message encodé au client, compté par type de message (télémétrie, H-08).
-fn emettre(ws: &mut tungstenite::WebSocket<TcpStream>, octets: Vec<u8>) -> tungstenite::Result<()> {
+/// Écrit un message encodé pour le client, compté par type de message (télémétrie, H-08). Il part avec les suivants, au
+/// `flush` : une écriture réseau par état, pas une par message.
+fn emettre(ws: &mut tungstenite::WebSocket<TcpStream>, octets: Bytes) -> tungstenite::Result<()> {
     JAUGES.emis(&octets);
     ENVOYES.with(|n| n.set(n.get() + octets.len() as u64));
-    ws.send(Message::Binary(octets.into()))
+    ws.write(Message::Binary(octets))
 }
 
 /// Période de la mesure du débit et de la file d'envoi de chaque client.
@@ -959,6 +986,7 @@ pub fn listen(listener: TcpListener, shared: Arc<Shared>) {
         for stream in listener.incoming().flatten() {
             let s = shared.clone();
             thread::spawn(move || {
+                crate::priorite::en_retrait();
                 if let Err(e) = serve(stream, &s) {
                     debug!("client : {e}");
                 }
@@ -985,9 +1013,9 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     // Le débit se mesure hors du Welcome (catalogue compris), envoyé une fois.
     ENVOYES.with(|n| n.set(0));
     let mut mesure = Instant::now();
-    ws.get_mut().set_read_timeout(Some(ATTENTE_LECTURE))?;
     let mut client = Client::new(connexion, adresse);
     loop {
+        ws.get_mut().set_read_timeout(Some(client.reveil.attente(Instant::now())))?;
         match ws.read() {
             Ok(Message::Binary(b)) => {
                 JAUGES.recu(&b);
@@ -1012,19 +1040,28 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
             return Ok(());
         };
         JAUGES.envois_perdus.fetch_add(sautes as u64, Ordering::Relaxed);
+        client.reveil.etats(etats.len() + sautes, Instant::now());
         for envoi in etats {
             for b in files.urgents.try_iter() {
-                emettre(&mut ws, b)?;
+                emettre(&mut ws, b.into())?;
             }
-            emettre(&mut ws, envoi.octets.as_ref().clone())?;
+            emettre(&mut ws, envoi.octets)?;
             if let (Some(inst), Some(vue)) = (&envoi.zombies, client.vue) {
-                client.etat(&mut ws, inst, vue, shared)?;
+                // Le créneau est rendu avant d'écrire : un lien lent n'en retient pas.
+                let messages = {
+                    let _creneau = shared.creneaux.prendre();
+                    client.etat(inst, vue, shared)
+                };
+                for b in messages {
+                    emettre(&mut ws, b)?;
+                }
             }
         }
         for b in files.urgents.try_iter() {
-            emettre(&mut ws, b)?;
+            emettre(&mut ws, b.into())?;
         }
         client.sonder(&mut ws)?;
+        ws.flush()?;
         let duree = mesure.elapsed();
         if duree >= MESURE_CLIENT {
             let i = instruments();
@@ -1106,7 +1143,8 @@ fn accueillir(
     if place.is_none() {
         info!(joueur = au_journal(&adresse), issue, "joueur refusé");
     }
-    emettre(&mut ws, reply.encode())?;
+    emettre(&mut ws, reply.encode().into())?;
+    ws.flush()?;
     match place {
         Some(p) => Ok(Some((ws, adresse, p))),
         None => {
@@ -1153,13 +1191,19 @@ fn accuser_poses(shared: Res<SharedRes>, mut lues: MessageReader<crate::construc
 fn recevoir_requetes(
     shared: Res<SharedRes>,
     mut requetes: MessageWriter<crate::dissuasion::RequeteRecue>,
-    (mut connectes, mut envoyees): (MessageWriter<crate::dissuasion::Connectes>, Local<BTreeSet<String>>),
+    (mut connectes, mut envoyees): (MessageWriter<crate::dissuasion::Connectes>, Local<(u64, BTreeSet<String>)>),
 ) {
     requetes.write_batch(shared.0.prendre_requetes());
+    // Lus avant les adresses : une arrivée entre les deux se voit au tick suivant.
+    let mouvements = shared.0.mouvements();
+    if envoyees.0 == mouvements {
+        return;
+    }
+    envoyees.0 = mouvements;
     let a = shared.0.adresses();
-    if *envoyees != a {
+    if envoyees.1 != a {
         connectes.write(crate::dissuasion::Connectes(a.clone()));
-        *envoyees = a;
+        envoyees.1 = a;
     }
 }
 
@@ -1181,7 +1225,7 @@ pub struct SharedRes(Arc<Shared>);
 
 impl SharedRes {
     /// Centres des vues des joueurs : ce qu'il faut préparer pour eux ; rien de simulé n'en dépend.
-    pub fn vues(&self) -> Vec<Pos> {
+    pub fn vues(&self) -> Regards {
         self.0.vues()
     }
 }

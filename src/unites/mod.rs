@@ -107,6 +107,7 @@ mod morsures;
 mod motorises;
 pub mod numeros;
 mod ordres;
+mod piles;
 mod plateau;
 pub mod postes;
 mod ravitaillement;
@@ -129,7 +130,8 @@ use crate::app::{DT, Phase, Tick, a_son_tour};
 use crate::batiments::{self, Degats, FeuxBatiments};
 use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::commandement::parcours::Marche;
-use crate::constructions::{Construction, ECART_PLACE, EMPILE, Emprise, RAYON_ZONE, ponts};
+use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, ponts};
+use crate::horaire;
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::quais::{Quai, Quais, Rapatrie};
 use crate::tiles::terrain::{P_EAU, a_pied, case};
@@ -171,8 +173,6 @@ const PRES_DE_LA_PORTE: f32 = 3.0;
 const MARGE_PLACE: f32 = 0.5;
 /// Période où un bâtisseur sans chantier en cherche un (ticks) : 1 s.
 const PERIODE_CHANTIER: u64 = crate::app::secondes(1);
-/// Tour, dans la seconde, de la demande des tiles autour des unités ([`a_son_tour`]).
-const DECALAGE_DEMANDE: u64 = 15;
 /// Distance au centre d'un dépôt sous laquelle un véhicule y est arrivé (m), dans son rayon.
 const ARRIVEE_DEPOT: f32 = 30.0;
 /// Distance d'une unité à ravitailler sous laquelle un véhicule s'arrête (m).
@@ -1076,11 +1076,13 @@ fn au_depot((pos, rayon): (Pos, f32), m: &Mobile, t: &Trajet, but: Pos) -> bool 
 fn choisir_chantiers(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
-    chantiers: Query<&Construction>,
+    mut chantiers: piles::Chantiers,
     (actives, terrains): (Res<TilesActives>, Query<&TileActive>),
     engins: travail::Engins,
     mut unites: Query<travail::AEnvoyer>,
 ) {
+    chantiers.suivre();
+    let chantiers = &chantiers;
     let pret = |u: &Unite, c: Option<&crate::vehicules::Carburant>| {
         !travail::est_engin(&catalogue, u.genre) || engins.pret(u.numero, c)
     };
@@ -1105,20 +1107,15 @@ fn choisir_chantiers(
     if envoyes.is_empty() {
         return;
     }
-    let mut toutes: Vec<&Construction> = chantiers.iter().collect();
-    toutes.sort_unstable_by_key(|c| c.numero);
-    // Une pile se retrouve au mètre : un plan pose des centaines d'éléments, à ne pas comparer tous entre eux.
-    let piles = evitement::Index::par(1.0, &toutes, |c| c.pos);
+    let rangees = std::cell::OnceCell::new();
+    let toutes = || rangees.get_or_init(|| chantiers.toutes()).as_slice();
     let est_ouvert = |c: &Construction| {
-        c.ouverte(piles.autour(c.pos, EMPILE).copied())
-            && ponts::a_son_tour(&catalogue, c, &toutes)
+        c.ouverte(chantiers.pile(c))
+            && ponts::a_son_tour(&catalogue, c, toutes)
             && catalogue.construction(c.genre).is_some()
     };
     // À chaque tick, les seuls chantiers qui ont des bâtisseurs ; un plan en laisse des centaines qui attendent.
-    let ouvert = |n: u32| {
-        let k = toutes.binary_search_by_key(&n, |c| c.numero).ok()?;
-        Some(toutes[k]).filter(|c| est_ouvert(c))
-    };
+    let ouvert = |n: u32| chantiers.construction(n).filter(|c| est_ouvert(c));
     let cherche = tick.0.is_multiple_of(PERIODE_CHANTIER);
     let (mut affectes, a_choisir) = travail::repartir(&catalogue, envoyes, ouvert, cherche);
     if a_choisir.is_empty() {
@@ -1126,14 +1123,14 @@ fn choisir_chantiers(
     }
     let mut zones: Vec<(Pos, f32)> = a_choisir.iter().map(|e| e.zone).collect();
     zones.dedup();
-    let ouverts: Vec<(&Construction, Emprise)> = toutes
+    let ouverts: Vec<(&Construction, Emprise)> = toutes()
         .iter()
         .filter(|c| zones.iter().any(|(centre, rayon)| c.pos.distance(*centre) <= *rayon) && est_ouvert(c))
         .filter_map(|c| catalogue.construction(c.genre).map(|t| (*c, Emprise::de(t, c.pos, c.cap))))
         .collect();
     // Emprises des constructions autour d'une place de travail, qui n'est dans aucune, sauf sur un pont du génie.
     let voisines = |n: u32, centre: Pos| -> Vec<Emprise> {
-        let autour = toutes.iter().filter(|o| o.numero != n && o.pos.distance(centre) < 40.0);
+        let autour = toutes().iter().filter(|o| o.numero != n && o.pos.distance(centre) < 40.0);
         let emprise = |o: &&Construction| {
             let t = catalogue.construction(o.genre).filter(|t| t.pont.is_none())?;
             Some(Emprise::de(t, o.pos, o.cap))
@@ -1423,7 +1420,7 @@ fn activer_autour(
     unites: Query<(&Unite, &Mobile, Option<&crate::sante::Sante>)>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
-    if !a_son_tour(tick.0, PERIODE_DEMANDE, DECALAGE_DEMANDE) {
+    if !a_son_tour(tick.0, PERIODE_DEMANDE, horaire::TILES) {
         return;
     }
     let mut voulues = std::collections::BTreeSet::new();

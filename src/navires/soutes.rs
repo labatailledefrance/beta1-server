@@ -24,10 +24,11 @@ use super::avaries::Coque;
 use super::fret;
 use super::traversee::Traversee;
 use super::{Cale, Embarquee, Nage, Navire, bord, canon};
-use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::app::{Phase, ScenarioEnCours, Tick, a_son_tour};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::fret::{PERIODE, par_periode, reduire};
+use crate::horaire;
 use crate::logistique::stock::masse;
 use crate::logistique::{
     Demande, Demandeur, Depot, Depots, DepotsPrets, Livraison, MisesAuSol, Service, StocksDeSoute, VIDE, ajouter,
@@ -192,7 +193,7 @@ pub fn ravitailler(
     mut demandes: MessageWriter<Demande>,
     mut ranges: Ranges,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::SOUTES) {
         return;
     }
     let mut liste: Vec<_> = navires.iter_mut().collect();

@@ -207,7 +207,7 @@ pub fn signaler(
         }),
         _ => None,
     }));
-    if tick.0.is_multiple_of(crate::constructions::PERIODE) {
+    if crate::constructions::au_tour_des_chantiers(tick.0) {
         occupes.write_batch(emprises_occupees(&catalogue, &unites, &aeronefs, &constructions));
     }
     if tick.0.is_multiple_of(crate::sante::PERIODE) {
