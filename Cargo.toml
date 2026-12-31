@@ -46,10 +46,10 @@ opentelemetry-appender-tracing = { version = "=0.33.1", default-features = false
 # lui. Sous un autre nom : les macros de Bevy écriraient sinon `bevy_ecs::` au lieu de `bevy::ecs::`.
 bevy_ecs_trace = { package = "bevy_ecs", version = "=0.20.1", default-features = false, features = ["trace"] }
 
-# Temps de calcul du processus (bilan des ticks au journal) et priorité des threads : clock_gettime, setpriority, sans
-# unsafe.
+# Temps de calcul du processus (bilan des ticks au journal), priorité et processeurs des threads : clock_gettime,
+# setpriority, sched_setaffinity, sans unsafe.
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "=1.1.6", default-features = false, features = ["process", "std", "time"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["process", "std", "thread", "time"] }
 
 [dev-dependencies]
 # Tiles d'essai : compression zstd en Rust pur (même version que beta1-common).
