@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Serveur : construit sur l'image Rust durcie de Docker (dhi.io), exécuté sur
 # l'image « static » avec glibc : ni shell, ni gestionnaire de paquets, non root.
-FROM dhi.io/rust:1.100.1-debian13-dev@sha256:079a26d5c15db01a43ea2b0a2dfac2c07117f435fcebbda88652b4dfe2b75879 AS construction
+FROM dhi.io/rust:1.101.0-debian13-dev@sha256:918cc83079febaf36a17b026ed35b6f36b45b9c8b6c80bb41eece42f2dfa02fd AS construction
 WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/root/.cargo/registry \
