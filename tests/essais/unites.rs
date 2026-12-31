@@ -857,6 +857,32 @@ fn le_groupe_abat_un_zombie_qui_charge() {
     eprintln!("zombie abattu en {} coups", tires - tires_avant);
 }
 
+/// Tous cherchent leur cible à la fois, puis tirent chacun son tour : une balle qui va toucher un zombie suffit, les
+/// autres en visent un autre.
+#[test]
+fn deux_balles_ne_partent_pas_pour_le_meme_zombie() {
+    use beta1_server::unites::CoupsEnVol;
+    let mut a = monde(1);
+    sans_zombies(&mut a);
+    let u0 = unites(&mut a)[0].1.pos;
+    for k in 0..12 {
+        poser_zombie_en(&mut a, 1000 + k, u0.offset([50.0 + 2.0 * k as f32, k as f32]), std::f32::consts::PI);
+    }
+    let mut touches = 0;
+    for _ in 0..300 {
+        app::avancer_de(&mut a, 1);
+        let en_vol = &a.world().resource::<CoupsEnVol>().0;
+        let mut cibles: Vec<(TileId, u32)> =
+            en_vol.iter().filter(|c| c.touche && c.rayon <= 0.0 && !c.incendiaire).map(|c| c.cible).collect();
+        let balles = cibles.len();
+        cibles.sort_unstable_by_key(|&(t, id)| (t.ix, t.iy, id));
+        cibles.dedup();
+        assert_eq!(cibles.len(), balles, "deux balles pour le même zombie");
+        touches += balles;
+    }
+    assert!(touches > 0, "personne n'a tiré");
+}
+
 /// Le groupe qui tire lève l'alerte « unité attaquée », une seule, sur son chef ; elle tombe
 /// 30 s après le dernier coup.
 #[test]

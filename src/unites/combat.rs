@@ -78,7 +78,7 @@
 //! dotation, au plus [`REAPPRO`] de la dotation par seconde ; un dépôt à portée, ou
 //! un véhicule logistique à l'arrêt près d'elle, la sert ([`crate::logistique`]).
 
-use std::cell::OnceCell;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use bevy::ecs::system::SystemParam;
 use bevy::platform::collections::HashMap;
@@ -99,6 +99,7 @@ use crate::incendies::{self, Allumage, Flammes};
 use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navires::{Nage, Navire};
+use crate::paquets::en_parallele;
 use crate::routes::grille::Grille;
 use crate::tiles::{TileActive, TilesActives};
 use crate::zombies::{Etat, Zombie, Zombies};
@@ -108,6 +109,8 @@ const CANDIDATS: usize = 6;
 /// Autres candidats, pris dans toute la portée quand rien ne se voit des plus proches : derrière une crête, ils sont
 /// souvent tous cachés, et d'autres se voient plus loin.
 const AILLEURS: usize = 12;
+/// Armes prêtes en deçà desquelles un seul thread cherche leurs cibles.
+const SEUIL_RECHERCHES: usize = 32;
 /// Coups au plus par tick et par arme.
 const COUPS_PAR_TICK: u32 = 4; // analyse: autorise duree-en-ticks : un nombre de coups, pas une durée
 /// Silence après lequel le contact suivant demande un temps de réaction (ticks).
@@ -423,27 +426,34 @@ impl Cases {
 /// Zombies des tiles actives rangés par cases de 50 m, construit tile par tile
 /// à la première recherche qui la touche, pour ce tick : une recherche ne lit
 /// que les cases à portée, au lieu de tous les zombies des tiles voisines
-/// (comme un index de base de données plutôt qu'un parcours de table).
+/// (comme un index de base de données plutôt qu'un parcours de table). Plusieurs threads y cherchent à la fois : le
+/// premier qui a besoin d'une tile la range, les autres l'attendent.
 #[derive(Default)]
 struct IndexZombies {
-    tiles: HashMap<TileId, Cases>,
+    tiles: Mutex<HashMap<TileId, Arc<OnceLock<Cases>>>>,
     /// Tiles où il y a des zombies, à tant de tiles au plus de celle d'où l'on cherche. Toute une garnison cherche depuis
     /// les mêmes, souvent pour rien.
-    peuplees: HashMap<(TileId, i32), Vec<(TileId, Entity)>>,
+    peuplees: Mutex<HashMap<(TileId, i32), Peuplees>>,
 }
+
+/// Des tiles où il y a des zombies, partagées entre les recherches.
+type Peuplees = Arc<Vec<(TileId, Entity)>>;
 
 impl IndexZombies {
     /// Zombies à moins de `rayon` de `p`.
-    fn autour(&mut self, p: Pos, rayon: f32, actives: &TilesActives, zombies: &Query<&Zombies>) -> Vec<Proche> {
+    fn autour(&self, p: Pos, rayon: f32, actives: &TilesActives, zombies: &Query<&Zombies>) -> Vec<Proche> {
         let n = (rayon / 1000.0).ceil() as i32 + 1;
-        let voisines = self.peuplees.entry((p.tile, n)).or_insert_with(|| {
+        let mut peuplees = self.peuplees.lock().unwrap_or_else(PoisonError::into_inner);
+        let voisines = peuplees.entry((p.tile, n)).or_insert_with(|| {
             let carre = (-n..=n).flat_map(|dx| (-n..=n).map(move |dy| (dx, dy)));
             let tiles = carre.map(|(dx, dy)| TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy });
             let peuplee = |e: Entity| zombies.get(e).is_ok_and(|z| !z.liste.is_empty());
-            tiles.filter_map(|t| Some((t, *actives.0.get(&t)?))).filter(|x| peuplee(x.1)).collect()
+            Arc::new(tiles.filter_map(|t| Some((t, *actives.0.get(&t)?))).filter(|x| peuplee(x.1)).collect())
         });
+        let voisines = voisines.clone();
+        drop(peuplees);
         let mut v = Vec::new();
-        for &(tile, e) in &*voisines {
+        for &(tile, e) in voisines.iter() {
             // Point dans le repère de la tile : cases qui touchent le carré du rayon.
             let c = Pos { tile, local: [0.0; 2] }.vector_to(p);
             if c[0].abs() > 500.0 + rayon || c[1].abs() > 500.0 + rayon {
@@ -451,7 +461,8 @@ impl IndexZombies {
             }
             let Ok(z) = zombies.get(e) else { continue };
             let borne = |v: f32| (((v + 500.0) / CASE_INDEX).floor() as i32).clamp(0, CASES_INDEX as i32 - 1) as usize;
-            let cases = self.tiles.entry(tile).or_insert_with(|| {
+            let cases = self.tiles.lock().unwrap_or_else(PoisonError::into_inner).entry(tile).or_default().clone();
+            let cases = cases.get_or_init(|| {
                 let _m = crate::mesure!("index:cases");
                 Cases::new(&z.liste)
             });
@@ -512,20 +523,79 @@ impl Amis {
     }
 }
 
+/// Aucun fantassin ami ([`Amis::loin_de`]) n'est à moins de tant de mètres d'un point (pas les véhicules, que les éclats
+/// ne percent pas).
+type LoinDesAmis<'a> = dyn Fn(Pos, f32) -> bool + Sync + 'a;
+
 /// Un obus peut-il viser `q` sans danger pour les fantassins amis ni le tireur en `p` ?
-fn sans_danger(r: f32, p: Pos, q: Pos, loin_des_amis: &dyn Fn(Pos, f32) -> bool) -> bool {
+fn sans_danger(r: f32, p: Pos, q: Pos, loin_des_amis: &LoinDesAmis<'_>) -> bool {
     r <= 0.0 || (p.distance(q) >= SECURITE_TIREUR * r && loin_des_amis(q, SECURITE_AMIS * r))
 }
 
-/// Ce que partagent les recherches de cible d'un tick.
+/// Un zombie à viser : sa tile, son identifiant, où il est, à quelle distance.
+type Cible = (TileId, u32, Pos, f32);
+
+/// Ce que partagent toutes les recherches de cible d'un tick.
+struct Champ<'a, 'w, 's, 'z> {
+    actives: &'a TilesActives,
+    zombies: &'a Query<'w, 's, &'z Zombies>,
+    index: IndexZombies,
+    grille: Grille,
+    loin_des_amis: &'a LoinDesAmis<'a>,
+    voiles: &'a Voiles,
+    lumieres: &'a Lumieres,
+    consignes: &'a super::ConsignesTir,
+    /// Selon la tile d'où l'on tire ([`conditions_de_tir`]).
+    conditions: HashMap<TileId, Conditions>,
+}
+
+impl<'w, 's, 'z> Champ<'_, 'w, 's, 'z> {
+    /// Ce que voit le `tireur`, son arme dans ce `secteur` et chargée de cette `munition`.
+    fn monde<'b>(
+        &'b self,
+        tireur: &Tireur,
+        (secteur, munition): (Option<(f32, f32)>, &MunitionArme),
+        condamnes: &'b Condamnes,
+    ) -> Monde<'b, 'w, 's, 'z> {
+        let conditions = self.conditions.get(&tireur.pos.tile).copied().unwrap_or(Conditions::PLEIN_JOUR);
+        Monde {
+            actives: self.actives,
+            zombies: self.zombies,
+            grille: &self.grille,
+            condamnes,
+            loin_des_amis: self.loin_des_amis,
+            rayon: munition.rayon_effet,
+            incendiaire: munition.incendiaire,
+            hauteur: tireur.hauteur,
+            discret: tireur.discret,
+            consigne: self.consignes.de(tireur.numero),
+            secteur,
+            vue: (self.voiles.conditions(conditions, tireur.pos), tireur.vue_de_nuit, self.lumieres),
+        }
+    }
+
+    /// La cible de chacune des armes prêtes du `tireur`, avant tout tir de ce tick.
+    fn reperer(&self, catalogue: &Catalogue, tireur: &Tireur, condamnes: &Condamnes) -> Vec<Option<Reperage>> {
+        let reperer = |&(k, dot, secteur): &ArmeTenue| {
+            let (arme, e) = (directe(catalogue, dot)?, tireur.feu.armes.get(k)?);
+            let munition = arme.munitions.get(e.chargee().filter(|_| e.suite() <= 0.0)?)?;
+            let monde = self.monde(tireur, (secteur, munition), condamnes);
+            Some(viser(tireur.pos, e, arme, &monde, &self.index))
+        };
+        tireur.armes.iter().map(reperer).collect()
+    }
+}
+
+/// Ce qu'une arme a trouvé à viser.
+type Reperage = Option<Cible>;
+
+/// Ce que lit la recherche de cible d'une arme.
 struct Monde<'a, 'w, 's, 'z> {
     actives: &'a TilesActives,
     zombies: &'a Query<'w, 's, &'z Zombies>,
     grille: &'a Grille,
     condamnes: &'a Condamnes,
-    /// Aucun fantassin ami ([`Amis::loin_de`]) n'est à moins de tant de mètres d'un point (pas les véhicules, que les
-    /// éclats ne percent pas).
-    loin_des_amis: &'a dyn Fn(Pos, f32) -> bool,
+    loin_des_amis: &'a LoinDesAmis<'a>,
     /// Rayon d'effet de la munition chargée (m).
     rayon: f32,
     /// La munition chargée est incendiaire : elle ne vise ni un zombie en feu ni un enflammé de ce tick.
@@ -566,8 +636,15 @@ impl Monde<'_, '_, '_, '_> {
     }
 }
 
-/// Cible pour une unité en `p` : (tile, identifiant, position, distance).
-fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Option<(TileId, u32, Pos, f32)> {
+/// Cible du prochain coup d'une unité en `p` : celle de la rafale en cours de l'arme `e` si elle est encore bonne, ou une
+/// autre.
+fn viser(p: Pos, e: &EtatArme, arme: &TypeArme, m: &Monde, index: &IndexZombies) -> Option<Cible> {
+    let gardee = e.cible.filter(|&c| e.rafale > 0 && !m.condamnes.contient(c, false));
+    gardee.and_then(|c| suivre(p, c, arme, m)).or_else(|| chercher(p, arme, m, index))
+}
+
+/// Cible pour une unité en `p`.
+fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &IndexZombies) -> Option<Cible> {
     let _m = crate::mesure!("chercher");
     // En vol, ou en marche s'il est un navire, il n'a plus personne à ne pas réveiller.
     let errants = if m.discret { arme.portee_errants } else { arme.portee };
@@ -660,7 +737,7 @@ fn ailleurs(
 }
 
 /// Position de la cible de la rafale en cours, si elle est encore là, à portée et visible.
-fn suivre(p: Pos, cible: (TileId, u32), arme: &TypeArme, m: &Monde) -> Option<(TileId, u32, Pos, f32)> {
+fn suivre(p: Pos, cible: (TileId, u32), arme: &TypeArme, m: &Monde) -> Option<Cible> {
     let _m = crate::mesure!("suivre");
     let (t, id) = cible;
     let z = m.actives.0.get(&t).and_then(|&e| m.zombies.get(e).ok())?;
@@ -697,6 +774,24 @@ struct Tireur<'a> {
     vue_de_nuit: Option<VueDeNuit>,
     armes: Vec<ArmeTenue>,
     feu: Mut<'a, Feu>,
+    /// Ce que ses armes prêtes ont trouvé ([`Champ::reperer`]), dans leur ordre.
+    reperes: Vec<Option<Reperage>>,
+}
+
+impl Tireur<'_> {
+    /// Combien de ses armes peuvent tirer à ce tick.
+    fn pretes(&self) -> usize {
+        self.feu.armes.iter().filter(|e| e.suite() <= 0.0 && e.chargee().is_some()).count()
+    }
+}
+
+/// Conditions de vue de chaque tile d'où l'on tire, sans la fumée.
+fn conditions_de_tir(liste: &[Tireur], ciel: &Ciel) -> HashMap<TileId, Conditions> {
+    let mut conditions = HashMap::default();
+    for x in liste {
+        conditions.entry(x.pos.tile).or_insert_with(|| ciel.conditions(x.pos.tile));
+    }
+    conditions
 }
 
 /// Cette munition ne touche que sa cible : une balle.
@@ -764,6 +859,7 @@ fn passagers_qui_tirent<'a>(
             vue_de_nuit: ty.nuit(piles(sante)),
             armes,
             feu,
+            reperes: Vec::new(),
         })
     };
     liste.into_iter().filter_map(tireur).collect()
@@ -828,6 +924,7 @@ fn tireurs<'a>(
                 vue_de_nuit: ty.nuit(piles(sante)),
                 armes: armes.collect(),
                 feu,
+                reperes: Vec::new(),
             })
         });
     let mut liste: Vec<Tireur> = au_sol.collect();
@@ -849,6 +946,7 @@ fn tireurs<'a>(
             vue_de_nuit: ty.vue_de_nuit,
             armes,
             feu,
+            reperes: Vec::new(),
         })
     }));
     liste.extend(navires.iter_mut().filter_map(|(n, x, mut feu)| {
@@ -870,6 +968,7 @@ fn tireurs<'a>(
             vue_de_nuit: None,
             armes,
             feu,
+            reperes: Vec::new(),
         })
     }));
     liste
@@ -1012,12 +1111,14 @@ impl EnMain<'_> {
         entre(self.graine, self.tirages, self.t, sel, bornes)
     }
 
-    /// Cible du prochain coup : celle de la rafale en cours si elle est encore bonne, ou une autre. Rien à portée :
-    /// nouvelle recherche dans un instant, propre à chacun.
-    fn viser(&self, e: &mut EtatArme, m: &Monde, index: &mut IndexZombies) -> Option<(TileId, u32, Pos, f32)> {
-        let gardee = e.cible.filter(|&c| e.rafale > 0 && !m.condamnes.contient(c, false));
-        let vise =
-            gardee.and_then(|c| suivre(self.pos, c, self.arme, m)).or_else(|| chercher(self.pos, self.arme, m, index));
+    /// Cible du prochain coup : celle de son `repere`, sauf si quelqu'un l'a condamnée depuis, ou une autre. Rien à
+    /// portée : nouvelle recherche dans un instant, propre à chacun.
+    fn viser(&self, e: &mut EtatArme, m: &Monde, index: &IndexZombies, repere: Option<Reperage>) -> Option<Cible> {
+        let libre = |c: &Cible| !m.condamnes.contient((c.0, c.1), m.incendiaire);
+        let vise = match repere {
+            Some(c) if c.as_ref().is_none_or(libre) => c,
+            _ => viser(self.pos, e, self.arme, m, index),
+        };
         if vise.is_none() {
             (e.rafale, e.cible) = (0, None);
             e.attente = self.alea(1, [0.2, 0.7]);
@@ -1086,55 +1187,52 @@ pub fn tirer(
     let t = tick.0;
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let preparation = crate::mesure!("tirer:preparation");
-    let (liste, au_sol) = armes_a_feu.tireurs(&catalogue);
-    drop(preparation);
+    let (mut liste, au_sol) = armes_a_feu.tireurs(&catalogue);
+    if liste.is_empty() {
+        return;
+    }
     // Rangés au premier obus qui a besoin de savoir où ils sont : les balles s'en passent.
-    let amis = OnceCell::new();
+    let amis = OnceLock::new();
     let ranger = || Amis::new(au_sol.iter().filter(|(u, _)| !catalogue.est_vehicule(u.genre)).map(|(_, m)| m.pos));
     let loin_des_amis = |q: Pos, d: f32| amis.get_or_init(ranger).loin_de(q, d);
-    let mut grille: Option<Grille> = None;
-    let mut index = IndexZombies::default();
-    let mut condamnes = Condamnes::en_vol(&en_vol);
     let ciel = Ciel::new(t, &horloge, &meteo);
-    let mut vues: HashMap<TileId, Conditions> = HashMap::default();
-    for tireur in liste {
-        let Tireur { numero, pos, hauteur, en_mouvement, precision, vitesse_tourelle, vue_de_nuit, .. } = tireur;
-        let (discret, secondee, armes, feu) = (tireur.discret, tireur.secondee, tireur.armes, tireur.feu);
-        let mut f = feu.clone();
-        let consigne = consignes.de(numero);
-        let conditions = *vues.entry(pos.tile).or_insert_with(|| ciel.conditions(pos.tile));
-        let vue = (voiles.conditions(conditions, pos), vue_de_nuit, &*lumieres);
+    let champ = Champ {
+        actives: &actives,
+        zombies: &zombies,
+        index: IndexZombies::default(),
+        grille: Grille::active(&actives, |x| terrains.get(x).ok().map(|x| x.terrain.clone())),
+        loin_des_amis: &loin_des_amis,
+        voiles: &voiles,
+        lumieres: &lumieres,
+        consignes: &consignes,
+        conditions: conditions_de_tir(&liste, &ciel),
+    };
+    let mut condamnes = Condamnes::en_vol(&en_vol);
+    drop(preparation);
+    // Tous cherchent à la fois, puis tirent chacun son tour : qui s'est fait prendre sa cible en cherche une autre.
+    let reperages = crate::mesure!("tirer:reperages");
+    let reperer = |x: &mut Tireur| x.reperes = champ.reperer(&catalogue, x, &condamnes);
+    en_parallele(&mut liste, SEUIL_RECHERCHES, Tireur::pretes, reperer);
+    drop(reperages);
+    for mut tireur in liste {
+        let (numero, pos) = (tireur.numero, tireur.pos);
+        let (armes, reperes) = (std::mem::take(&mut tireur.armes), std::mem::take(&mut tireur.reperes));
+        let mut f = tireur.feu.clone();
         // Cap voulu pour la tourelle, donné par la première arme en tourelle qui cherche.
         let mut voulu: Option<f32> = None;
-        for &(k, dot, secteur) in &armes {
+        for (&(k, dot, secteur), mut repere) in armes.iter().zip(reperes) {
             let (Some(arme), Some(e)) = (directe(&catalogue, dot), f.armes.get_mut(k)) else { continue };
-            let (lenteur, justesse) = arme.facteurs(secondee);
+            let (lenteur, justesse) = arme.facteurs(tireur.secondee);
             e.attente = e.suite();
             let tirages = numero ^ (k as u32) << 24;
-            let en_main = EnMain { arme, tireur: numero, pos, hauteur, lenteur, graine, tirages, t };
+            let en_main = EnMain { arme, tireur: numero, pos, hauteur: tireur.hauteur, lenteur, graine, tirages, t };
             let mut coups = 0;
             while let Some(mi) = e.chargee().filter(|_| e.attente <= 0.0 && coups < COUPS_PAR_TICK) {
                 coups += 1;
                 let Some(munition) = arme.munitions.get(mi).copied() else { break };
-                let g = grille.get_or_insert_with(|| {
-                    let _m = crate::mesure!("tirer:grille");
-                    Grille::active(&actives, |x| terrains.get(x).ok().map(|x| x.terrain.clone()))
-                });
-                let monde = Monde {
-                    actives: &actives,
-                    zombies: &zombies,
-                    grille: g,
-                    condamnes: &condamnes,
-                    loin_des_amis: &loin_des_amis,
-                    rayon: munition.rayon_effet,
-                    incendiaire: munition.incendiaire,
-                    hauteur,
-                    discret,
-                    consigne,
-                    secteur,
-                    vue,
-                };
-                let Some((tile, id, q, d)) = en_main.viser(e, &monde, &mut index) else { break };
+                let monde = champ.monde(&tireur, (secteur, &munition), &condamnes);
+                let vise = en_main.viser(e, &monde, &champ.index, repere.take());
+                let Some((tile, id, q, d)) = vise else { break };
                 let cap = cap_vers(pos, q);
                 if arme.tourelle && voulu.is_none() {
                     voulu = Some(cap);
@@ -1146,7 +1244,7 @@ pub fn tirer(
                 if arme.tourelle && ecart_angle(f.tourelle, cap).abs() > TOLERANCE_TOURELLE {
                     break;
                 }
-                let chance = arme.probabilite(mi, d, en_mouvement) * precision * justesse;
+                let chance = arme.probabilite(mi, d, tireur.en_mouvement) * tireur.precision * justesse;
                 let coup = en_main.partir(e, (mi, &munition), ((tile, id), q), chance);
                 en_vol.0.push(coup);
                 tirs.write(TirEffectue {
@@ -1156,7 +1254,7 @@ pub fn tirer(
                     abat: coup.touche && !coup.incendiaire,
                     arme: dot.arme,
                     munition: mi as u8,
-                    hauteur,
+                    hauteur: tireur.hauteur,
                 });
                 // Une balle qui touche condamne sa cible : la rafale passe à une autre.
                 if coup.touche && coup.rayon <= 0.0 {
@@ -1166,9 +1264,9 @@ pub fn tirer(
             }
         }
         if let Some(c) = voulu {
-            f.tourelle = tourner(f.tourelle, c, vitesse_tourelle);
+            f.tourelle = tourner(f.tourelle, c, tireur.vitesse_tourelle);
         }
-        ecrire(feu, f);
+        ecrire(tireur.feu, f);
     }
 }
 
@@ -1195,7 +1293,7 @@ pub fn arriver(
     let (arrives, restent): (Vec<CoupEnVol>, Vec<CoupEnVol>) =
         std::mem::take(&mut coups.0).into_iter().partition(|c| c.arrivee <= t);
     coups.0 = restent;
-    let mut index = IndexZombies::default();
+    let index = IndexZombies::default();
     let mut abattus: std::collections::HashSet<(TileId, u32)> = Default::default();
     let present = |(tile, id): (TileId, u32)| {
         actives.0.get(&tile).and_then(|&e| zombies.get(e).ok()).is_some_and(|z| z.liste.iter().any(|x| x.id == id))
