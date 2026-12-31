@@ -29,13 +29,15 @@ pub struct SuiviControle {
     bilan: Option<Bilan>,
     /// Tick du dernier envoi.
     dernier: Option<u64>,
+    /// Tick du dernier état qu'il croit tout entier : rien à y chercher jusqu'au suivant.
+    a_jour: Option<u64>,
 }
 
 impl SuiviControle {
     /// Message à envoyer à ce client au tick `tick`, sa vue en `centre` ; `None` : rien de
     /// neuf, ou trop tôt depuis le dernier.
     pub fn maj(&mut self, etat: &EtatControle, centre: Pos, tick: u64) -> Option<ServerMessage> {
-        if self.dernier.is_some_and(|d| tick < d + INTERVALLE) {
+        if self.a_jour == Some(etat.tick) || self.dernier.is_some_and(|d| tick < d + INTERVALLE) {
             return None;
         }
         let mut candidats: Vec<(f32, usize)> = etat
@@ -45,6 +47,9 @@ impl SuiviControle {
             .filter(|(_, (e, _))| self.cru.get(&e.code) != Some(e))
             .map(|(k, (_, ancre))| (ancre.distance(centre), k))
             .collect();
+        if candidats.len() <= PAR_MESSAGE {
+            self.a_jour = Some(etat.tick);
+        }
         if candidats.is_empty() && self.bilan == Some(etat.bilan) {
             return None;
         }
@@ -111,13 +116,14 @@ mod tests {
         assert_eq!(codes(&s.maj(&e, centre, 140).unwrap()).len(), 1000);
         // Tout est cru : plus rien, jusqu'à ce qu'une commune change.
         assert!(s.maj(&e, centre, 160).is_none());
-        let mut e2 = e.clone();
+        let mut e2 = EtatControle { tick: 180, ..e.clone() };
         e2.communes[7].0.zombies = 0;
         e2.bilan.elimines = 10;
         assert_eq!(codes(&s.maj(&e2, centre, 180).unwrap()), vec![29_007]);
+        assert!(s.maj(&e2, centre, 200).is_none(), "le même état : il le croit déjà tout entier");
         // Les totaux seuls ont changé : un message sans commune.
-        let mut e3 = e2.clone();
+        let mut e3 = EtatControle { tick: 280, ..e2.clone() };
         e3.bilan.elimines = 11;
-        assert!(codes(&s.maj(&e3, centre, 200).unwrap()).is_empty());
+        assert!(codes(&s.maj(&e3, centre, 280).unwrap()).is_empty());
     }
 }

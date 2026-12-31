@@ -58,10 +58,23 @@ impl Embarcations<'_, '_> {
         });
         let mut liste: Vec<Abordable> = echoues.chain(accostes).collect();
         if !liste.is_empty() {
-            let charges: BTreeSet<u32> = self.a_bord.iter().map(|b| b.vehicule).collect();
-            liste.retain(|x| charges.contains(&x.numero));
+            let vides = self.vides(liste.iter().map(|x| x.numero).collect());
+            liste.retain(|x| !vides.contains(&x.numero));
             liste.sort_unstable_by_key(|x| x.numero);
         }
         liste
+    }
+
+    /// Ceux de ces navires où il n'y a personne. Des dizaines de milliers d'hommes sont à bord de la flotte : on s'arrête
+    /// dès que chacun de ces navires a le sien.
+    fn vides(&self, mut navires: BTreeSet<u32>) -> BTreeSet<u32> {
+        // Ceux d'un même navire se suivent le plus souvent.
+        let mut dernier = None;
+        for b in &self.a_bord {
+            if dernier.replace(b.vehicule) != Some(b.vehicule) && navires.remove(&b.vehicule) && navires.is_empty() {
+                break;
+            }
+        }
+        navires
     }
 }

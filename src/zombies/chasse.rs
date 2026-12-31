@@ -32,26 +32,29 @@
 //!   à l'arrêt laisse mordre ses occupants : une fois par seconde, chaque zombie contre
 //!   sa caisse en mord un. Un engin échoué ou un navire à quai aussi ([`super::embarcations`]).
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use beta1_common::emprise::Emprise;
 use beta1_common::fumee::maille;
-use beta1_common::geo::{Pos, TileId};
+use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::tile::sections::GRID;
 use beta1_common::vue::Conditions;
 
 use super::embarcations::{Abordable, Embarcations};
 use super::regard::{Cone, Humains, Regard};
 use super::veille::Eveil;
-use super::{Etat, ProchainZombie, Zombie, Zombies};
+use super::{Etat, Peuplee, ProchainZombie, SUR_PLACE, Zombie, Zombies, par_tile, peuplees};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, IdZombie, TypeZombie};
 use crate::colons::{ColonZombifie, Colonies};
 use crate::incendies::fumee::Voiles;
 use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
+use crate::paquets::en_parallele;
 use crate::routes::grille::Grille;
 use crate::tiles::terrain;
 use crate::tiles::{TileActive, TilesActives};
@@ -207,6 +210,38 @@ fn humains(unites: &Query<Visible>, abordables: &[Abordable], lumieres: &Lumiere
     h
 }
 
+/// Un humain, et où il est depuis le centre d'une tile (m).
+type VuDe = (Humain, [f32; 2]);
+
+/// Les humains d'un tick, rangés par tile : une tile ne lit que les siens et ceux de ses voisines, au lieu de toute l'armée.
+struct Presents(HashMap<TileId, Vec<(u32, Humain)>>);
+
+impl Presents {
+    /// Range `humains`, et note le rang de chacun.
+    fn new(humains: Vec<Humain>) -> Presents {
+        let mut par_tile: HashMap<TileId, Vec<(u32, Humain)>> = HashMap::default();
+        for (rang, x) in (0u32..).zip(humains) {
+            par_tile.entry(x.1.normalized().tile).or_default().push((rang, x));
+        }
+        Presents(par_tile)
+    }
+
+    /// Ceux qui sont dans la tile `t` ou à moins de `portee` m d'elle (de côté), dans leur ordre.
+    fn autour(&self, t: TileId, portee: f32) -> Vec<VuDe> {
+        let n = (portee / TILE_SIZE).ceil() as i32;
+        let voisines = (-n..=n).flat_map(|dy| (-n..=n).map(move |dx| TileId { ix: t.ix + dx, iy: t.iy + dy }));
+        let centre = Pos { tile: t, local: [0.0; 2] };
+        let bord = TILE_SIZE / 2.0 + portee;
+        let vu = |&(rang, x): &(u32, Humain)| {
+            let v = centre.vector_to(x.1);
+            (v[0].abs() < bord && v[1].abs() < bord).then_some((rang, (x, v)))
+        };
+        let mut proches: Vec<(u32, VuDe)> = voisines.filter_map(|v| self.0.get(&v)).flatten().filter_map(vu).collect();
+        proches.sort_unstable_by_key(|x| x.0);
+        proches.into_iter().map(|x| x.1).collect()
+    }
+}
+
 /// Terrains des tiles actives (ligne de vue d'une tile à l'autre).
 fn grille(actives: &TilesActives, tiles: &Query<(&TileActive, &mut Zombies)>) -> Grille {
     Grille::active(actives, |e| tiles.get(e).ok().map(|(a, _)| a.terrain.clone()))
@@ -235,24 +270,24 @@ pub fn percevoir(
     }
     let g = grille(&actives, &tiles);
     let portee = catalogue.zombies().iter().map(|z| z.portee_vue).fold(0.0f32, f32::max);
+    let presents = {
+        let _m = crate::mesure!("percevoir:ranger");
+        Presents::new(h)
+    };
     let t = tick.0;
     let ciel = Ciel::new(t, &horloge, &meteo);
-    let lots = bevy::ecs::batching::BatchingStrategy::fixed(1);
-    tiles.par_iter_mut().batching_strategy(lots).for_each(|(tile, mut z)| {
+    // Dans une tile vide, qui entre à ce tick veille : on n'y a cherché personne.
+    par_tile(peuplees(&mut tiles, |z| z.eveil = Eveil::PARTOUT), |tile, z| {
+        let _m = crate::mesure!("percevoir:tile");
         let centre = Pos { tile: tile.id, local: [0.0; 2] };
         // Humains assez près de la tile pour être vus, et leur vecteur depuis le centre. Les colons sont
         // derrière la porte de leur logement, sans numéro : les unités passent avant.
-        let portes = colonies.portes_autour(tile.id).filter(|_| !z.liste.is_empty());
-        let des_colons = portes.map(|(_, p)| (u32::MAX, p, 0.0, lumieres.eclaire(p)));
-        let proches: Vec<(Humain, [f32; 2])> = h
-            .iter()
-            .copied()
-            .chain(des_colons)
-            .filter_map(|x| {
-                let v = centre.vector_to(x.1);
-                (v[0].abs() < 500.0 + portee && v[1].abs() < 500.0 + portee).then_some((x, v))
-            })
-            .collect();
+        let mut proches = presents.autour(tile.id, portee);
+        proches.extend(colonies.portes_autour(tile.id).filter_map(|(_, p)| {
+            let v = centre.vector_to(p);
+            (v[0].abs() < 500.0 + portee && v[1].abs() < 500.0 + portee)
+                .then(|| ((u32::MAX, p, 0.0, lumieres.eclaire(p)), v))
+        }));
         // Bruits qui atteignent la tile, et leur vecteur depuis le centre.
         let sons: Vec<(&Bruit, [f32; 2])> = bruits
             .0
@@ -279,9 +314,10 @@ pub fn percevoir(
         };
         let au_clair = portees(vue);
         let voile = voiles.tile(tile.id).map(|v| v.map(|fumee| portees(vue.enfumees(fumee))));
-        let arbre = Humains::new(proches.iter().map(|&((.., eclaire), v)| (v, eclaire)));
+        // Rangés au premier zombie qui cherche quelqu'un des yeux.
+        let arbre = OnceCell::new();
+        let ranger = || Humains::new(proches.iter().map(|&((.., eclaire), v)| (v, eclaire)));
         let mut candidats: Vec<(f32, u32)> = Vec::new();
-        let z = &mut *z;
         for zombie in z.liste.iter_mut() {
             let tz = &catalogue.zombies()[zombie.genre.0 as usize];
             let periode =
@@ -300,7 +336,8 @@ pub fn percevoir(
                     odorat: tz.rayon_odorat,
                 });
                 let portees = [0, 1].map(|k: usize| portees[k][zombie.genre.0 as usize]);
-                arbre.plus_proches(&Regard { de: zombie.local, portees, cone }, CANDIDATS, &mut candidats);
+                let regard = Regard { de: zombie.local, portees, cone };
+                arbre.get_or_init(ranger).plus_proches(&regard, CANDIDATS, &mut candidats);
             }
             // Le plus proche que ni le relief ni le bâti ne cachent.
             let mut vus = candidats.iter().map(|&(_, rang)| proches[rang as usize].0);
@@ -333,44 +370,38 @@ type Relayeur = ([f32; 2], u64, Pos, f32);
 /// relaie aussi aux voisins de l'autre côté : la vague ne s'arrête pas à la frontière.
 pub fn relayer(tick: Res<Tick>, catalogue: Res<Catalogue>, mut tiles: Query<(&TileActive, &mut Zombies)>) {
     let t = tick.0;
-    let relaie = |zombie: &Zombie| {
+    let relayeur = |zombie: &Zombie| {
         let tz = &catalogue.zombies()[zombie.genre.0 as usize];
-        zombie.etat == Etat::Chasse
+        let relaie = zombie.etat == Etat::Chasse
             && t.saturating_sub(zombie.alerte) <= u64::from(tz.fraicheur_alerte)
-            && (u64::from(zombie.id) + t).is_multiple_of(2)
+            && (u64::from(zombie.id) + t).is_multiple_of(2);
+        relaie.then_some((zombie.local, zombie.alerte, zombie.but, tz.rayon_relais))
     };
+    let nombre = |x: &(Peuplee, Vec<Relayeur>)| x.0.1.liste.len();
+    let mut tiles: Vec<(Peuplee, Vec<Relayeur>)> =
+        peuplees(&mut tiles, |_| ()).into_iter().map(|x| (x, Vec::new())).collect();
+    en_parallele(&mut tiles, SUR_PLACE, nombre, |((_, z), siens)| {
+        siens.extend(z.liste.iter().filter_map(relayeur));
+    });
     // Relayeurs des bords, vus depuis chaque tile voisine qu'ils atteignent (tiles dans l'ordre).
     let mut bords: BTreeMap<TileId, Vec<Relayeur>> = BTreeMap::new();
-    let mut l: Vec<_> = tiles.iter().collect();
-    l.sort_unstable_by_key(|(a, _)| a.id);
-    for (a, z) in l {
-        for zombie in z.liste.iter().filter(|zombie| relaie(zombie)) {
-            let r = catalogue.zombies()[zombie.genre.0 as usize].rayon_relais;
-            let [x, y] = zombie.local;
+    tiles.sort_unstable_by_key(|((tile, _), _)| tile.id);
+    for ((tile, _), siens) in &tiles {
+        for &([x, y], alerte, but, r) in siens {
             for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)] {
                 // Dans le repère de la voisine, le relayeur est à 1 km de là.
                 let ici = [x - 1000.0 * dx as f32, y - 1000.0 * dy as f32];
                 if ici[0].abs() < 500.0 + r && ici[1].abs() < 500.0 + r {
-                    let v = TileId { ix: a.id.ix + dx, iy: a.id.iy + dy };
-                    bords.entry(v).or_default().push((ici, zombie.alerte, zombie.but, r));
+                    let v = TileId { ix: tile.id.ix + dx, iy: tile.id.iy + dy };
+                    bords.entry(v).or_default().push((ici, alerte, but, r));
                 }
             }
         }
     }
-    let lots = bevy::ecs::batching::BatchingStrategy::fixed(1);
-    tiles.par_iter_mut().batching_strategy(lots).for_each(|(tile, mut z)| {
+    // Presque partout, personne ne relaie : rien à y faire.
+    tiles.retain(|((tile, _), siens)| !siens.is_empty() || bords.contains_key(&tile.id));
+    en_parallele(&mut tiles, SUR_PLACE, nombre, |((tile, z), internes)| {
         let externes = bords.get(&tile.id).map_or(&[][..], Vec::as_slice);
-        let internes: Vec<Relayeur> = z
-            .liste
-            .iter()
-            .filter(|zombie| relaie(zombie))
-            .map(|zombie| {
-                (zombie.local, zombie.alerte, zombie.but, catalogue.zombies()[zombie.genre.0 as usize].rayon_relais)
-            })
-            .collect();
-        if internes.is_empty() && externes.is_empty() {
-            return;
-        }
         // Index des zombies par case de 2 m : (case, rang), trié.
         let mut index: Vec<(u32, u32)> = z
             .liste
@@ -455,6 +486,18 @@ fn au_contact<'a>(
     )
 }
 
+/// Aucun zombie de la tile n'est à moins de `portee` m de `local`, d'après les cases qu'ils occupent. Au bord, il peut en
+/// venir de la voisine : on ne sait pas.
+fn personne_autour(z: &Zombies, local: [f32; 2], portee: f32) -> bool {
+    let case = |x: f32| (x + TILE_SIZE / 2.0) / terrain::CASE;
+    let ([i0, j0], [i1, j1]) = (local.map(|x| case(x - portee)), local.map(|x| case(x + portee)));
+    if i0 < 0.0 || j0 < 0.0 || i1 >= GRID as f32 || j1 >= GRID as f32 {
+        return false;
+    }
+    (j0 as usize..=j1 as usize)
+        .all(|j| z.occupation[j * GRID + i0 as usize..=j * GRID + i1 as usize].iter().all(|&n| n == 0))
+}
+
 /// Contacts, dans l'ordre des numéros : pour chaque unité à pied, le premier zombie à portée de morsure ; une fois par
 /// seconde, pour chaque véhicule ouvert, puis chaque navire qu'on peut aborder (G-02), tous ceux qui sont contre (SYSTEMES.md) :
 /// aux unités de voir s'il roule, et qui est mordu à bord.
@@ -467,9 +510,16 @@ pub fn contacts(
 ) {
     let seconde = tick.0.is_multiple_of(super::batiments::PERIODE);
     let monde = (&*catalogue, &*actives, &tiles);
+    let portee = catalogue.zombies().iter().map(|z| z.rayon_contact).fold(0.0f32, f32::max);
+    let tranquille = |p: Pos| {
+        let z = actives.0.get(&p.tile).and_then(|&e| tiles.get(e).ok());
+        z.is_some_and(|z| personne_autour(z, p.local, portee))
+    };
+    let ouvert = |u: &Unite| catalogue.unite(u.genre)?.vehicule.as_ref().map(|v| v.ouvert.is_some());
     // Les humains entrés dans un bâtiment ne sont pas mordus devant la porte : les zombies y
     // entrent ([`super::batiments`]) ; ceux d'une tour de guet non plus, tant qu'elle tient.
-    let mut liste: Vec<(&Unite, &Mobile)> = unites.iter().collect();
+    let exposee = |(u, m): &(&Unite, &Mobile)| ouvert(u).map_or_else(|| !tranquille(m.pos), |ouvert| ouvert && seconde);
+    let mut liste: Vec<(&Unite, &Mobile)> = unites.iter().filter(exposee).collect();
     liste.sort_unstable_by_key(|x| x.0.numero);
     for (u, m) in liste {
         let morsure = |genre| Morsure { unite: u.numero, genre };
@@ -477,11 +527,9 @@ pub fn contacts(
             morsures.write_batch(au_contact(monde, (m.pos, 0.0), |p| p.distance(m.pos)).next().map(morsure));
             continue;
         };
-        if seconde && v.ouvert.is_some() {
-            let cap = beta1_common::protocol::cap_octet(m.cap);
-            let caisse = Emprise::new(m.pos, cap, v.longueur, v.largeur);
-            morsures.write_batch(au_contact(monde, (m.pos, v.longueur), |p| caisse.distance(p)).map(morsure));
-        }
+        let cap = beta1_common::protocol::cap_octet(m.cap);
+        let caisse = Emprise::new(m.pos, cap, v.longueur, v.largeur);
+        morsures.write_batch(au_contact(monde, (m.pos, v.longueur), |p| caisse.distance(p)).map(morsure));
     }
     if seconde {
         for Abordable { numero, prise, .. } in embarcations.abordables() {

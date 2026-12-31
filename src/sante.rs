@@ -77,7 +77,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{IdRegiment, IdRessource, IdUnite, Provisions, ReglesSante, Repas, TypeUnite};
-use beta1_common::geo::Pos;
+use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     PROVISIONS_VUES, S_BLESSE, S_BLESSE_GUERRE, S_DEBANDADE, S_GRAVE, S_INAPTE, S_MALADE, S_OPERE, S_PSYCHIQUE,
     SanteVue,
@@ -825,6 +825,8 @@ struct Contexte<'a, 'w, 's> {
     carte: &'a CarteSanitaire,
     /// Zombies autour d'elles.
     presence: &'a Presence<'w, 's>,
+    /// Tiles sûres (A-14) où elles se trouvent.
+    sures: BTreeSet<TileId>,
     /// Livraisons de ce tick, par (demandeur, ressource).
     recues: BTreeMap<(u32, IdRessource), f32>,
     /// Opérations choisies à ce tick.
@@ -912,9 +914,9 @@ impl Activite {
         self.arret || self.a_bord.is_some()
     }
 
-    /// Au repos dans une tile sûre, hors de tout combat.
-    fn en_lieu_sur(&self, presence: &Presence) -> bool {
-        self.au_repos() && !self.combat && self.pos.is_some_and(|p| presence.sure(p.tile))
+    /// Au repos dans une des tiles `sures`, hors de tout combat.
+    fn en_lieu_sur(&self, sures: &BTreeSet<TileId>) -> bool {
+        self.au_repos() && !self.combat && self.pos.is_some_and(|p| sures.contains(&p.tile))
     }
 }
 
@@ -990,6 +992,7 @@ fn mettre_a_jour(
         let chefs = chefs(&registre, &personnes, &lues, &file.pertes);
         let officiers = Officiers::presents(&catalogue, &registre, &personnes, &lues);
         let portes: BTreeSet<u32> = lues.iter().filter_map(|l| l.a_bord).collect();
+        let leurs_tiles: BTreeSet<TileId> = lues.iter().filter_map(|l| Some(l.mobile?.pos.tile)).collect();
         let transports = porteurs(&catalogue, &portes, &transports);
         soigner(&r, &registre, &transports.sanitaires, &mut personnes, &mut lues);
         let c = Contexte {
@@ -1001,6 +1004,7 @@ fn mettre_a_jour(
             meteo: &meteo,
             carte: &carte,
             presence: &presence,
+            sures: leurs_tiles.into_iter().filter(|&t| presence.sure(t)).collect(),
             recues,
             affectations: &affectations,
             file: &file,
@@ -1018,7 +1022,7 @@ fn mettre_a_jour(
             if let Some(ty) = catalogue.unite(u.genre) {
                 let a = Activite::de(t, ty, l, &s);
                 let suite = une_personne(&c, u, ty, &a, &mut s);
-                s.provisions.piles = optiques.suivre(ty, &a, a.en_lieu_sur(&presence), s.provisions.piles);
+                s.provisions.piles = optiques.suivre(ty, &a, a.en_lieu_sur(&c.sures), s.provisions.piles);
                 if let Some(genre) = suite.reaffectation {
                     reaffectations.write(Reaffectation { unite: u.numero, genre });
                 }
@@ -1192,7 +1196,7 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     }
     jauge(&mut s.moral, moral);
     // Repos en tile sûre : l'usure baisse, le blessé psychique guérit.
-    let sure = a.en_lieu_sur(c.presence);
+    let sure = a.en_lieu_sur(&c.sures);
     if sure {
         usure -= r.usure_repos_par_heure * H;
     }

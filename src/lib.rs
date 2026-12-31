@@ -19,6 +19,7 @@
 //! - [`securite`] : zones reprises, achevées et gardées par les formations qui les sécurisent (G-06) ;
 //! - [`unites`] : unités amies, ordres (états désirés) et boucle de réconciliation (D-02) ;
 //! - [`calculs`] : ouvriers des tâches de fond à tick fixé, file par ancienneté (A-12, H-02) ;
+//! - [`paquets`] : boucles en parallèle sur les threads du tick, par paquets de poids égal ;
 //! - [`etat`] : registre de l'état du monde, où chaque domaine inscrit le sien (A-13) ;
 //! - [`determinisme`] : hash d'état ;
 //! - [`sauvegarde`] : instantanés sur disque, reprise, archives ;
@@ -74,6 +75,7 @@ pub mod mecaniciens;
 pub mod meteo;
 pub mod navigation;
 pub mod navires;
+pub mod paquets;
 pub mod passagers;
 pub mod passants;
 pub mod poches;

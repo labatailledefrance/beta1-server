@@ -131,12 +131,17 @@ impl Bord<'_, '_> {
         personnes.iter().any(|&(_, e)| matches!(sante(e), Some(Blessure::Grave { .. })))
     }
 
-    /// Les personnes à bord : numéro, porteur, blessure. Celui qu'un véhicule porte est à bord du navire qui porte ce
-    /// véhicule.
+    /// Les blessés graves et les opérés à bord, seuls à compter pour [`operations`] : numéro, porteur, blessure. Celui
+    /// qu'un véhicule porte est à bord du navire qui porte ce véhicule.
     pub(super) fn blesses(&self) -> Vec<(u32, Endroit, Blessure)> {
+        let a_operer = |b: Blessure| matches!(b, Blessure::Grave { .. } | Blessure::Operee { .. });
+        let blesses: Vec<_> = self.personnes.iter().filter(|(.., s)| a_operer(s.blessure)).collect();
+        if blesses.is_empty() {
+            return Vec::new();
+        }
         let portes: BTreeMap<u32, u32> = self.vehicules.iter().map(|(u, b)| (u.numero, b.vehicule)).collect();
         let ou = |b: &ABord| Endroit::Bord(portes.get(&b.vehicule).copied().unwrap_or(b.vehicule));
-        self.personnes.iter().map(|(u, b, s)| (u.numero, ou(b), s.blessure)).collect()
+        blesses.into_iter().map(|(u, b, s)| (u.numero, ou(b), s.blessure)).collect()
     }
 
     /// Hôpitaux de bord, par numéro : ils ont de quoi opérer.

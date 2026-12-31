@@ -32,6 +32,9 @@ const TOUTES: u16 = u16::MAX >> (u16::BITS as usize - MAILLES * MAILLES);
 pub struct Eveil(u16);
 
 impl Eveil {
+    /// Toute la tile veille.
+    pub const PARTOUT: Eveil = Eveil(TOUTES);
+
     /// Éveil d'une tile autour de ces humains (m, depuis son centre), à moins de `vue` m.
     pub fn autour(humains: impl IntoIterator<Item = [f32; 2]>, vue: f32) -> Eveil {
         let mut e = 0u16;
