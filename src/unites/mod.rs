@@ -655,7 +655,11 @@ impl Plugin for UnitesPlugin {
                     .in_set(Reflexes)
                     .before(ReceptionOrdres),
             )
-            .add_systems(FixedUpdate, motorises::noter.in_set(Phase::Entrees).after(ReceptionOrdres))
+            // Avant les levées de colons, qui changent l'organigramme qu'il lit.
+            .add_systems(
+                FixedUpdate,
+                motorises::noter.in_set(Phase::Entrees).after(ReceptionOrdres).before(crate::colons::Mobilisation),
+            )
             .add_systems(FixedUpdate, consignes_tir::regler.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(
                 FixedUpdate,
