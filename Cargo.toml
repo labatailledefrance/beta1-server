@@ -19,7 +19,7 @@ bevy = { version = "=0.20.1", default-features = false, features = ["std", "mult
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 crossbeam-channel = "=0.5.17"
 # Arrêt propre à SIGTERM (Kubernetes) comme à Ctrl+C ; déjà le gestionnaire de Bevy.
-ctrlc = { version = "=3.5.3", features = ["termination"] }
+ctrlc = { version = "=3.5.4", features = ["termination"] }
 clap = { version = "=4.6.10", features = ["derive", "env"] }
 # Catalogue (E-02) : TOML, validation stricte, JSON Schema pour l'éditeur, hash.
 serde = { version = "=1.0.230", features = ["derive"] }
