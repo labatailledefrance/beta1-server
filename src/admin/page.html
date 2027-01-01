@@ -117,6 +117,20 @@ tr.choisi { background: var(--choisi); }
   </div>
 
   <section>
+    <h2>Unités</h2>
+    <div id="restaurer" class="rangee">
+      <button type="button" value="faim">Faim</button>
+      <button type="button" value="soif">Soif</button>
+      <button type="button" value="fatigue">Fatigue</button>
+      <button type="button" value="moral">Moral</button>
+      <button type="button" value="usure">Usure psychologique</button>
+      <button type="button" value="blessures">Blessures</button>
+      <button type="button" value="maladies">Maladies</button>
+    </div>
+    <p class="note">Chaque bouton restaure cet état pour tous les soldats de la partie, et lui seul.</p>
+  </section>
+
+  <section>
     <h2>Dépôts</h2>
     <form id="recherche" class="rangee">
       <label class="large">Lieu ou numéro
@@ -364,6 +378,12 @@ $('ajuster').addEventListener('submit', async (e) => {
   // Le relevé des dépôts se fait chaque seconde.
   if (await agir('/api/stock', demande)) setTimeout(rafraichir, 1500);
 });
+
+for (const b of $('restaurer').querySelectorAll('button')) {
+  b.addEventListener('click', () => {
+    if (confirm(`Restaurer pour toutes les unités : ${b.textContent.toLowerCase()} ?`)) agir('/api/restaurer', { etat: b.value });
+  });
+}
 
 $('annonce').addEventListener('submit', async (e) => {
   e.preventDefault();

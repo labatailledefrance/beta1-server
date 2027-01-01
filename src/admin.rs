@@ -1,15 +1,17 @@
 //! Panneau d'administration : une page web servie par le serveur lui-même, sur un second port qui n'écoute que la machine
 //! où il tourne ([`Ecoute`]). On l'atteint par `kubectl port-forward`, et par rien d'autre.
 //!
-//! On y voit la partie et ses joueurs, on y exclut un joueur, on y change les stocks d'un dépôt, on y libère un régiment
-//! et on y parle à tous. Ce qui touche la partie, un stock, y entre comme l'ordre d'un joueur : une file lue au début du
-//! tick, puis un message que fait le domaine concerné ([`AjustementStock`]). Le reste ne regarde que le réseau
+//! On y voit la partie et ses joueurs, on y exclut un joueur, on y change les stocks d'un dépôt, on y restaure un état de
+//! toutes les unités, on y libère un régiment et on y parle à tous. Ce qui touche la partie, un stock ou un état, y entre
+//! comme l'ordre d'un joueur : une file lue au début du tick, puis un message que fait le domaine concerné
+//! ([`AjustementStock`], [`Restauration`]). Le reste ne regarde que le réseau
 //! ([`crate::reseau::administration`]).
 //!
 //! - `http` : une requête par connexion, bornée ;
 //! - `routes` : ce que répond chaque chemin, et ce qui prouve qu'une demande vient de la page ;
 //! - `joueurs` : l'état, les joueurs, les régiments sous contrôle exclusif, les annonces ;
 //! - `depots` : les dépôts et leurs stocks ;
+//! - `unites` : les états qu'on restaure ;
 //! - `noms` : les noms français des ressources, des régiments et des lieux.
 
 mod depots;
@@ -17,6 +19,7 @@ mod http;
 mod joueurs;
 mod noms;
 mod routes;
+mod unites;
 
 use std::net::{SocketAddr, TcpListener};
 use std::str::FromStr;
@@ -30,11 +33,12 @@ use crate::catalogue::Catalogue;
 use crate::lieux::Lieux;
 use crate::logistique::AjustementStock;
 use crate::reseau::Shared;
+use crate::sante::Restauration;
 use noms::Noms;
 
 pub use routes::ENTETE_JETON;
 
-/// Ajustements en attente du prochain tick au plus.
+/// Ajustements, et restaurations, en attente du prochain tick au plus.
 const FILE: usize = 64;
 
 /// Où le panneau écoute (`--admin`).
@@ -67,6 +71,8 @@ struct Administration {
     noms: Noms,
     /// Ajustements demandés, jusqu'au tick suivant.
     ajustements: Sender<AjustementStock>,
+    /// Restaurations demandées, de même.
+    restaurations: Sender<Restauration>,
 }
 
 /// Le panneau, du côté de la simulation.
@@ -74,6 +80,7 @@ struct Administration {
 struct Panneau {
     admin: Arc<Administration>,
     ajustements: Receiver<AjustementStock>,
+    restaurations: Receiver<Restauration>,
 }
 
 /// Plugin du panneau : après ceux de la partie, dont il lit le catalogue et les lieux. Il n'ouvre pas le port
@@ -83,17 +90,28 @@ pub struct AdminPlugin(pub Arc<Shared>);
 impl Plugin for AdminPlugin {
     fn build(&self, app: &mut App) {
         let (envoi, ajustements) = bounded(FILE);
+        let (envoi_restaurations, restaurations) = bounded(FILE);
         let noms = Noms::new(app.world().resource::<Catalogue>(), app.world().resource::<Lieux>());
-        let admin = Arc::new(Administration { shared: self.0.clone(), noms, ajustements: envoi });
-        app.insert_resource(Panneau { admin, ajustements })
-            .add_systems(FixedUpdate, recevoir_ajustements.in_set(Phase::Entrees));
+        let admin = Arc::new(Administration {
+            shared: self.0.clone(),
+            noms,
+            ajustements: envoi,
+            restaurations: envoi_restaurations,
+        });
+        app.insert_resource(Panneau { admin, ajustements, restaurations })
+            .add_systems(FixedUpdate, recevoir.in_set(Phase::Entrees));
     }
 }
 
-/// Les ajustements demandés depuis le tick précédent.
-fn recevoir_ajustements(panneau: Res<Panneau>, mut ajustements: MessageWriter<AjustementStock>) {
+/// Ce qui est demandé depuis le tick précédent.
+fn recevoir(
+    panneau: Res<Panneau>,
+    mut ajustements: MessageWriter<AjustementStock>,
+    mut restaurations: MessageWriter<Restauration>,
+) {
     // Au plus une file : une demande qui arrive pendant la lecture attend le tick suivant.
     ajustements.write_batch(panneau.ajustements.try_iter().take(FILE));
+    restaurations.write_batch(panneau.restaurations.try_iter().take(FILE));
 }
 
 /// Ouvre le port du panneau de cette partie. La partie se joue aussi sans lui : un port déjà pris se dit au journal.

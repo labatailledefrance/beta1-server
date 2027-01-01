@@ -14,6 +14,7 @@ use crate::commandement::{Cible, OrdreRecu};
 use crate::dissuasion::Requete;
 use crate::logistique::AjustementStock;
 use crate::logistique::ajustements::Geste;
+use crate::sante::{EtatRestaure, Restauration};
 use crate::sauvegarde::Entete;
 
 /// Début de chaque fichier.
@@ -42,6 +43,8 @@ pub enum Entree {
     Meteo(Arc<Prevision>),
     /// Stock changé par l'administrateur.
     Ajustement(AjustementStock),
+    /// État de toutes les unités restauré par l'administrateur.
+    Restauration(Restauration),
 }
 
 /// Un bloc du fichier.
@@ -70,6 +73,7 @@ const E_REQUETE: u8 = 1;
 const E_CONNECTES: u8 = 2;
 const E_METEO: u8 = 3;
 const E_AJUSTEMENT: u8 = 4;
+const E_RESTAURATION: u8 = 5;
 const G_AJOUTER: u8 = 0;
 const G_RETIRER: u8 = 1;
 const G_FIXER: u8 = 2;
@@ -172,6 +176,10 @@ impl Entree {
                 });
                 w.f32(a.geste.quantite());
             }
+            Entree::Restauration(x) => {
+                w.u8(E_RESTAURATION);
+                w.u8(x.0.numero());
+            }
         }
     }
 
@@ -209,6 +217,10 @@ impl Entree {
                     _ => return Err(Invalid),
                 };
                 Entree::Ajustement(AjustementStock { depot, ressource, geste: geste(r.f32()?) })
+            }
+            E_RESTAURATION => {
+                let etat = EtatRestaure::TOUS.get(usize::from(r.u8()?)).ok_or(Invalid)?;
+                Entree::Restauration(Restauration(*etat))
             }
             _ => return Err(Invalid),
         })
@@ -359,6 +371,8 @@ mod tests {
                     stock(Geste::Ajouter(1.5)),
                     stock(Geste::Retirer(0.0)),
                     stock(Geste::Fixer(1e6)),
+                    Entree::Restauration(Restauration(EtatRestaure::Faim)),
+                    Entree::Restauration(Restauration(EtatRestaure::Maladies)),
                 ],
             },
             Bloc::Repere { tick: 12_000, hash: u64::MAX },
