@@ -94,6 +94,10 @@ struct Args {
     /// Publication des tiles de Brest et d'Ouessant.
     #[arg(long, default_value = "../data/generated/essai-ci/publication")]
     tiles: PathBuf,
+    /// Seulement écrire dans ce dossier, à côté du mod `base` qui y est, le mod `metropole` : la partie officielle sans
+    /// l'outre-mer, pour un serveur qui la joue sur ces tiles (`--mod base,metropole`).
+    #[arg(long, value_name = "DOSSIER")]
+    metropole: Option<PathBuf>,
     /// Ce qui se joue.
     #[arg(long, value_enum, default_value = "brest")]
     scene: Scene,
@@ -120,6 +124,9 @@ struct Args {
 
 fn main() -> Resultat<()> {
     let args = Args::parse();
+    if let Some(d) = &args.metropole {
+        return metropole::ecrire(d, false);
+    }
     let _telemetrie = telemetrie::installer(false, args.profilage, args.scene.scenario());
     let publication = Arc::new(Publication::ouvrir(&args.tiles, args.threads)?);
     let monde = Monde::new(args.scene.catalogue()?, Some(publication), args.scene.scenario())?;

@@ -12,16 +12,24 @@ const SCENARIO: &str = "officiel.toml";
 
 /// `base`, son scénario réduit à la métropole. `au_repos` : sans les ordres du départ qui font bouger quelqu'un.
 pub fn catalogue(au_repos: bool) -> Result<Catalogue, Box<dyn Error>> {
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base");
     let d = std::env::temp_dir().join(format!("lbdf-metropole-{}", std::process::id()));
+    std::fs::create_dir_all(&d)?;
+    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base"))?;
+    ecrire(&d, au_repos)?;
+    let c = catalogue::charger(&d, &["base".to_owned(), "metropole".to_owned()]);
+    std::fs::remove_dir_all(&d)?;
+    Ok(c?)
+}
+
+/// Écrit dans `d` le mod `metropole`, à côté du mod `base` qui y est : celui de ce serveur, ou d'une autre version.
+pub fn ecrire(d: &Path, au_repos: bool) -> Result<(), Box<dyn Error>> {
     let scenarios = d.join("metropole/scenarios");
     std::fs::create_dir_all(&scenarios)?;
-    std::os::unix::fs::symlink(&base, d.join("base"))?;
     std::fs::write(
         d.join("metropole/mod.toml"),
         "id = \"metropole\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
     )?;
-    let mut t: toml::Table = std::fs::read_to_string(base.join("scenarios").join(SCENARIO))?.parse()?;
+    let mut t: toml::Table = std::fs::read_to_string(d.join("base/scenarios").join(SCENARIO))?.parse()?;
     let listes = t.get_mut("scenario").and_then(toml::Value::as_table_mut).ok_or("pas de scénario")?;
     for liste in listes.iter_mut().filter_map(|(_, v)| v.as_array_mut()) {
         liste.retain(|x| x.get("zone").and_then(toml::Value::as_str).is_none_or(|z| z == "LAMB93"));
@@ -42,9 +50,7 @@ pub fn catalogue(au_repos: bool) -> Result<Catalogue, Box<dyn Error>> {
         }
     }
     std::fs::write(scenarios.join(SCENARIO), toml::to_string(&t)?)?;
-    let c = catalogue::charger(&d, &["base".to_owned(), "metropole".to_owned()]);
-    std::fs::remove_dir_all(&d)?;
-    Ok(c?)
+    Ok(())
 }
 
 /// Retire son ordre à cet objet du scénario et à ses places, sauf celui de monter à son poste.

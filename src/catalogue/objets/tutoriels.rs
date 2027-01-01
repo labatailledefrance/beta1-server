@@ -492,7 +492,7 @@ touches = [{ touche = "monter", debut = 2, fin = 2.5 }]
 traits = [{ de = [40, 50], a = [80, 50], couleur = "ami", fleche = true, debut = 1, trace = 2 }]
 bulles = [{ sur = "vbci", texte = "Ils montent.", cote = "bas", debut = 3 }]
 acteurs = [
-  { image = "dessin/soldat", taille = 5, x = 40, y = 50, copies = [[5, 0], [-60, -20]], cles = [
+  { image = "dessin/soldat", taille = 5, x = 40, y = 50, copies = [[5, 0], [-50, -20]], cles = [
     { t = 3, x = 80 },
     { t = 3.5, opacite = 0 },
   ] },
@@ -518,7 +518,7 @@ acteurs = [
         assert_eq!(soldat.cles.iter().map(|c| c.t).collect::<Vec<_>>(), [0, 300, 350]);
         assert_eq!(soldat.cles[2].place, [800, 500], "sa place reste celle d'avant");
         assert_eq!((soldat.cles[1].opacite, soldat.cles[2].opacite), (100, 0));
-        assert_eq!(e.acteurs[2].cles[0].place, [-200, 300], "copie décalée");
+        assert_eq!(e.acteurs[2].cles[0].place, [-100, 300], "copie décalée");
         assert_eq!(e.acteurs[3].image, Image::Modele { genre: GenreModele::Unite, id: "vbci".into() });
         assert_eq!((e.acteurs[3].taille, e.acteurs[3].cles[0].rotation), (125, -10));
         assert_eq!((e.bulles[0].acteur, e.bulles[0].cote, e.bulles[0].fin), (3, 1, 600), "copies comptées");
@@ -535,7 +535,7 @@ acteurs = [
             ("dessin/soldat", "soldat", "etapes[1].acteurs[1].image « soldat » : de quelle sorte ?"),
             ("t = 3.5", "t = 3.1", "etapes[1].acteurs[1].cles : instants croissants, à 0.2 s au moins"),
             ("t = 3.5", "t = 7", "etapes[1].acteurs[1].cles[2].t = 7 hors des bornes [0, 6]"),
-            ("[-60, -20]", "[-60, -200]", "etapes[1].acteurs[1].copies[2] : écart = -200 hors des bornes"),
+            ("[-50, -20]", "[-50, -200]", "etapes[1].acteurs[1].copies[2] : écart = -200 hors des bornes"),
             ("taille = 5", "taille = 0", "etapes[1].acteurs[1].taille = 0 hors des bornes"),
             ("geste = \"clic\"", "geste = \"clac\"", "etapes[1].curseur[2].geste « clac » inconnu"),
             ("touche = \"monter\"", "touche = \"i\"", "etapes[1].touches[1].touche « i » inconnu"),

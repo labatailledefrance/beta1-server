@@ -4,7 +4,7 @@
 [unite]
 itineraire = "pieton"
 vitesse_marche = 1.3
-vitesse_course = 2.8
+vitesse_course = 4.0
 modele = "pompier"
 # La fumée ne l'intoxique pas (A-06).
 respirateur = true

@@ -5,7 +5,7 @@
 [unite]
 itineraire = "pieton"
 vitesse_marche = 1.4
-vitesse_course = 3.5
+vitesse_course = 4.5
 modele = "soldat-radio"
 # Désignateur laser et jumelles : il guide à 3 km (m).
 guidage = 3000.0

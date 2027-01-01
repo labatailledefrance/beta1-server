@@ -36,4 +36,4 @@ pub fn migrer(etat: &mut Etat, format: u32) -> Result<(), String> {
 /// avait : seul catalogue de ce format à se reprendre.
 pub const CATALOGUE_99: &str = "6437f1bb8b15cc56152a4b725398c8aacda7681e813ac2d74dfaab332332435e";
 /// Voir [`CATALOGUE_99`].
-pub const NUMEROTATION_99: u64 = 0;
+pub const NUMEROTATION_99: u64 = 0xc1d2_a656_4083_94e5;

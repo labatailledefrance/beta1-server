@@ -174,13 +174,13 @@ fn une_partie_s_arrete_reprend_et_se_rejoue() {
     voir(&mut j, "arrivés", |j| j.unites.iter().all(|u| u.pos.distance(but) < 25.0));
     serveur.arreter();
 
-    // Une saison neuve : tout le monde au départ, et la partie finie aux archives.
+    // Une saison neuve : tout le monde au départ, et les deux instantanés de la partie finie aux archives.
     let mut serveur = Serveur::lancer(&d, &["--saison", "printemps"]);
     let j = serveur.rejoindre();
     assert!(j.unites[0].pos.distance(depart) < 1.0, "{:?}", j.unites[0].pos);
     serveur.arreter();
     assert_eq!(instantanes(&monde).len(), 1);
-    assert_eq!(std::fs::read_dir(monde.join(ARCHIVES)).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(monde.join(ARCHIVES)).unwrap().count(), 2);
 }
 
 /// `--check` monte la partie entière ; ce qui n'a pas de sens ensemble est refusé avant de commencer.

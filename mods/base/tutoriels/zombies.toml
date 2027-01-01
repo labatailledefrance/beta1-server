@@ -24,7 +24,7 @@ traits = [
 bulles = [{ sur = "z", texte = "Au corps : il avance", debut = 2.2, fin = 4.2 }, { sur = "z", texte = "À la tête : il tombe", debut = 5 }]
 
 [[tutoriel.etapes]]
-texte = "Un homme mordu devient un zombie en dix secondes. Ne les laissez pas approcher."
+texte = "Un homme mordu devient un zombie en dix secondes. Poursuivis, vos soldats courent plus vite qu'eux : faites-les reculer à temps."
 fond = "herbe"
 duree = 7
 acteurs = [

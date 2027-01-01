@@ -636,7 +636,6 @@
         "cles": {
           "description": "Ce qui change au fil du temps.",
           "type": "array",
-          "default": [],
           "items": {
             "$ref": "#/$defs/CleTutoriel"
           }
@@ -4031,7 +4030,6 @@
         "acteurs": {
           "description": "Acteurs, du plus loin au plus proche.",
           "type": "array",
-          "default": [],
           "items": {
             "$ref": "#/$defs/ActeurTutoriel"
           }
@@ -4039,7 +4037,6 @@
         "bulles": {
           "description": "Bulles.",
           "type": "array",
-          "default": [],
           "items": {
             "$ref": "#/$defs/BulleTutoriel"
           }
@@ -4047,7 +4044,6 @@
         "curseur": {
           "description": "Trajet du curseur.",
           "type": "array",
-          "default": [],
           "items": {
             "$ref": "#/$defs/GesteTutoriel"
           }
@@ -4068,7 +4064,6 @@
         "touches": {
           "description": "Touches montrées en bas de la scène.",
           "type": "array",
-          "default": [],
           "items": {
             "$ref": "#/$defs/AppuiTutoriel"
           }
@@ -4076,7 +4071,6 @@
         "traits": {
           "description": "Traits, sous les acteurs.",
           "type": "array",
-          "default": [],
           "items": {
             "$ref": "#/$defs/TraitTutoriel"
           }

@@ -20,7 +20,7 @@
 //! Un ordre `Rejoindre` passe par un [`Trajet`] : l'itinéraire est calculé en
 //! tâche de fond et repris à un tick fixé ([`trajet`]) ; l'unité suit ses pas
 //! (à pied sur la grille, puis par la route, P-26) et attend sans bouger
-//! pendant le calcul.
+//! pendant le calcul. À pied, elle marche, et court quand des zombies la poursuivent ([`course`]).
 //!
 //! Un ordre `Embarquer` l'envoie à une place autour d'un aéronef posé ou d'un
 //! véhicule ; arrivée, elle demande à monter ([`crate::aeronefs`],
@@ -90,6 +90,7 @@ pub mod colonne;
 pub mod combat;
 pub mod conduite;
 pub mod consignes_tir;
+mod course;
 mod croisement;
 pub mod depannage;
 mod equipages;
@@ -945,6 +946,7 @@ fn reconcilier(
     (catalogue, avaries): (Res<Catalogue>, Res<crate::vehicules::Avaries>),
     (attelages, sans_conducteur, motorises): (Res<Attelages>, Res<SansConducteur>, Res<Motorises>),
     (quais, actives, terrains): (Res<Quais>, Res<TilesActives>, Query<&TileActive>),
+    zombies: Query<&crate::zombies::Zombies>,
     (tick, horloge, meteo): (Res<Tick>, Res<Horloge>, Res<Meteo>),
     mut unites: Query<EtatReconcilie>,
     mut embarquements: MessageWriter<DemandeEmbarquement>,
@@ -955,6 +957,7 @@ fn reconcilier(
     // On passe un gué au ralenti (A-08) : la seule eau où l'on avance.
     let gue = catalogue.eaux().map_or(1.0, |e| e.allure);
     let dans_l_eau = |p: Pos| passage(&actives, &terrains, p).is_some_and(|x| x & P_EAU != 0);
+    let poursuivants = course::Poursuivants::relever(&actives, &zombies);
     // Chacune ne décide que d'elle-même : toute l'armée se partage les threads.
     unites.par_iter_mut().batching_strategy(lots).for_each_init(
         || demandes.borrow_local_mut(),
@@ -978,7 +981,7 @@ fn reconcilier(
             {
                 demandes.push(DemandeEmbarquement { unite: u.numero, vehicule, pos: m.pos });
             }
-            // Blessé, malade : plus lent ; en débandade, il court vers sa fuite (A-18).
+            // Blessé, malade : plus lent ; en débandade (A-18), ou poursuivi, il court.
             let facteur = sante.map_or(1.0, |s| s.vitesse);
             let vitesse = match but_voulu(ordre, sante) {
                 None => [0.0; 2],
@@ -1004,7 +1007,8 @@ fn reconcilier(
                             }
                             // Le pas porte la vitesse permise : hors route, celle de l'unité ; sur la route,
                             // celle de sa classe d'itinéraire, bornée par la sienne.
-                            let vitesse = if debandade { p.vitesse.max(t.vitesse_course) } else { p.vitesse };
+                            let court = debandade || t.vehicule.is_none() && poursuivants.pres_de(m.pos);
+                            let vitesse = if court { p.vitesse.max(t.vitesse_course) } else { p.vitesse };
                             // La boue, la neige et le verglas ralentissent les véhicules (A-11).
                             let classe = t.vehicule.as_ref().and(catalogue.itineraire(t.itineraire));
                             let allure = classe.map_or(1.0, |c| c.allure(p.revetu, &ciel.meteo(m.pos)));

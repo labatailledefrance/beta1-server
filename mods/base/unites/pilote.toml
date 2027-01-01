@@ -4,7 +4,7 @@
 [unite]
 itineraire = "pieton"
 vitesse_marche = 1.4
-vitesse_course = 3.5
+vitesse_course = 4.5
 modele = "pilote"
 # De ses yeux seulement (A-11) : hypothèses.
 vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }

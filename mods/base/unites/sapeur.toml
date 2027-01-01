@@ -5,7 +5,7 @@
 [unite]
 itineraire = "pieton"
 vitesse_marche = 1.4
-vitesse_course = 3.5
+vitesse_course = 4.5
 modele = "soldat-sapeur"
 # Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
 vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
