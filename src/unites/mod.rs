@@ -90,7 +90,7 @@ pub mod colonne;
 pub mod combat;
 pub mod conduite;
 pub mod consignes_tir;
-mod course;
+pub mod course;
 mod croisement;
 pub mod depannage;
 mod equipages;

@@ -1133,3 +1133,34 @@ fn le_client_recoit_les_unites_de_sa_vue() {
         }
     }
 }
+
+fn mesurer(sans: bool, densites: std::ops::Range<u32>) {
+    beta1_server::unites::course::SANS.store(sans, std::sync::atomic::Ordering::Relaxed);
+    let bilans: Vec<String> = densites
+        .map(|d| {
+            let b = combat_de_brest(d as f32 / 1000.0).unwrap();
+            format!("densité {d} : {} vivants, {} abattus, {} proches", b.vivants, b.abattus, b.actifs_proches)
+        })
+        .collect();
+    panic!("MESURE sans course {sans} :\n{}", bilans.join("\n"));
+}
+
+#[test]
+fn mesure_sans_course_a() {
+    mesurer(true, 24..30);
+}
+
+#[test]
+fn mesure_sans_course_b() {
+    mesurer(true, 30..36);
+}
+
+#[test]
+fn mesure_avec_course_a() {
+    mesurer(false, 24..30);
+}
+
+#[test]
+fn mesure_avec_course_b() {
+    mesurer(false, 30..36);
+}

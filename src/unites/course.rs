@@ -15,6 +15,9 @@ use super::Mobile;
 use crate::tiles::TilesActives;
 use crate::zombies::{Etat, Zombies};
 
+/// Mesure : personne ne court.
+pub static SANS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Un zombie en chasse plus loin que cela (m) ne fait pas se mettre à courir.
 const PORTEE: f32 = 10.0;
 /// Qui court déjà ne s'arrête qu'avec cette avance (m) : il ne change pas d'allure à chaque pas.
@@ -54,6 +57,9 @@ impl Poursuivants {
 
     /// L'unité `m`, qui va vers `but` et marche à `marche` m/s, court devant l'un d'eux.
     pub(super) fn font_courir(&self, m: &Mobile, but: Pos, marche: f32) -> bool {
+        if SANS.load(std::sync::atomic::Ordering::Relaxed) {
+            return false;
+        }
         let court = m.vitesse[0].hypot(m.vitesse[1]) > COURT * marche;
         self.derriere(m.pos, but, if court { AVANCE } else { PORTEE })
     }
