@@ -634,10 +634,8 @@ fn poursuivi_un_soldat_distance_les_zombies() {
         donner(&mut a, u.numero, Ordre::Rejoindre { but: m.pos.offset([0.0, 300.0]) });
     }
     app::avancer_de(&mut a, DELAI_CHEMIN + 20);
-    let allure = |a: &mut App| {
-        let v = unites(a)[0].1.vitesse;
-        v[0].hypot(v[1])
-    };
+    // Du plus rapide : chacun court à son tour, quand le zombie arrive à sa hauteur.
+    let allure = |a: &mut App| unites(a).iter().map(|u| u.1.vitesse[0].hypot(u.1.vitesse[1])).fold(0.0, f32::max);
     assert!((allure(&mut a) - 1.4).abs() < 0.1, "au calme, il marche : {}", allure(&mut a));
     // Le plus rapide des zombies (son identifiant le dit), derrière eux et tourné vers eux.
     let dernier = unites(&mut a).iter().map(|u| u.1.pos).min_by(|p, q| p.local[1].total_cmp(&q.local[1])).unwrap();
