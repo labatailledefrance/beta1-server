@@ -1,0 +1,73 @@
+#:schema ../../../schema/objet.schema.json
+# S'informer : alertes, encyclopédie, fiches, brouillard de guerre.
+
+[tutoriel]
+scenario = "officiel"
+chapitre = "Premiers pas"
+ordre = 40
+titre = "Savoir ce qui se passe"
+
+[[tutoriel.etapes]]
+texte = "Les alertes s'affichent en haut à droite. Cliquez dessus pour choisir l'unité concernée."
+fond = "ecran"
+duree = 6
+acteurs = [
+  { image = "dessin/soldat", taille = 6, x = 26, y = 52, copies = [[7, 4]] },
+  { image = "dessin/zombie", taille = 6, x = 46, y = 50, miroir = true, copies = [[7, 5]], cles = [{ t = 6, x = 37 }] },
+  { image = "forme/cercle", couleur = "papier", taille = 18, hauteur = 12, x = 29.5, y = 63, opacite = 0, cles = [{ t = 2.6 }, { t = 2.8, opacite = 1 }] },
+  { nom = "al", image = "forme/bouton", couleur = "alerte", etiquette = "Unité attaquée", taille = 26, hauteur = 12, x = 84, y = 18, opacite = 0, cles = [{ t = 0.6 }, { t = 1, opacite = 1 }] },
+]
+curseur = [{ t = 0, x = 60, y = 74 }, { t = 2.6, x = 86, y = 20, geste = "clic" }]
+
+[[tutoriel.etapes]]
+texte = "{touche:journal-alertes} ouvre le journal : toutes les alertes depuis votre arrivée."
+fond = "ecran"
+duree = 5
+acteurs = [
+  { image = "forme/carre", couleur = "encre", taille = 46, hauteur = 62, x = 50, y = 42, opacite = 0, cles = [{ t = 0.7 }, { t = 1, opacite = 0.96 }] },
+  { etiquette = "Journal des alertes", taille = 10, x = 50, y = 18, opacite = 0, cles = [{ t = 0.8 }, { t = 1.1, opacite = 1 }] },
+  { image = "forme/bouton", couleur = "alerte", etiquette = "14:02  Unité attaquée", taille = 42, hauteur = 10, x = 50, y = 31, opacite = 0, cles = [{ t = 1 }, { t = 1.3, opacite = 1 }] },
+  { image = "forme/bouton", couleur = "alerte", etiquette = "13:47  Chantier bloqué", taille = 42, hauteur = 10, x = 50, y = 43, opacite = 0, cles = [{ t = 1.3 }, { t = 1.6, opacite = 1 }] },
+  { image = "forme/bouton", couleur = "doux", etiquette = "13:20  Carburant bas", taille = 42, hauteur = 10, x = 50, y = 55, opacite = 0, cles = [{ t = 1.6 }, { t = 1.9, opacite = 1 }] },
+]
+touches = [{ touche = "journal-alertes", debut = 0.4, fin = 0.9 }]
+
+[[tutoriel.etapes]]
+texte = "Une unité inconnue ? {touche:alt} et clic ouvre sa fiche dans l'encyclopédie."
+fond = "herbe"
+duree = 6
+acteurs = [
+  { image = "unite/vbci", couleur = "ami", taille = 20, x = 30, y = 46 },
+  { image = "forme/carre", couleur = "encre", taille = 36, hauteur = 62, x = 74, y = 42, opacite = 0, cles = [{ t = 1.8 }, { t = 2.1, opacite = 0.96 }] },
+  { image = "unite/vbci", couleur = "papier", taille = 22, x = 74, y = 32, opacite = 0, cles = [{ t = 2 }, { t = 2.3, opacite = 1 }] },
+  { etiquette = "VBCI", taille = 10, x = 74, y = 54, opacite = 0, cles = [{ t = 2 }, { t = 2.3, opacite = 1 }] },
+  { image = "forme/barre", couleur = "doux", taille = 28, hauteur = 2, x = 74, y = 62, niveau = 1, opacite = 0, copies = [[0, 4]], cles = [{ t = 2.2 }, { t = 2.5, opacite = 0.7 }] },
+]
+curseur = [{ t = 0, x = 50, y = 76 }, { t = 1.6, x = 32, y = 50, geste = "clic" }]
+touches = [{ touche = "alt", debut = 0.9, fin = 2 }]
+
+[[tutoriel.etapes]]
+texte = "Cliquez sur un bâtiment : sa fiche dit ce que c'est, son état et qui est dedans."
+fond = "ville"
+duree = 6
+acteurs = [
+  { image = "dessin/maison", taille = 13, x = 14, y = 38 },
+  { nom = "b", image = "dessin/immeuble", taille = 15, x = 38, y = 32 },
+  { image = "forme/carre", couleur = "encre", taille = 38, hauteur = 46, x = 75, y = 30, opacite = 0, cles = [{ t = 1.7 }, { t = 2, opacite = 0.96 }] },
+  { etiquette = "Immeuble", taille = 10, x = 75, y = 14, opacite = 0, cles = [{ t = 1.9 }, { t = 2.2, opacite = 1 }] },
+  { image = "dessin/coche", etiquette = "Intact", taille = 5, x = 66, y = 29, opacite = 0, cles = [{ t = 2.1 }, { t = 2.4, opacite = 1 }] },
+  { image = "dessin/soldat", etiquette = "Occupants : 8", taille = 5, x = 84, y = 28, opacite = 0, cles = [{ t = 2.4 }, { t = 2.7, opacite = 1 }] },
+]
+curseur = [{ t = 0, x = 54, y = 82 }, { t = 1.6, x = 39, y = 36, geste = "clic" }]
+
+[[tutoriel.etapes]]
+texte = "Terrain terni : aucun de vos hommes n'est assez près pour voir. Des zombies peuvent s'y cacher."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "dessin/arbre", taille = 10, x = 62, y = 22, copies = [[28, 34], [14, 54], [-44, 2], [-50, 50]] },
+  { nom = "z", image = "dessin/zombie", taille = 6, x = 78, y = 46, miroir = true, opacite = 0, copies = [[7, 7], [-6, 9]], cles = [{ t = 4 }, { t = 4.6, opacite = 1 }] },
+  { image = "forme/carre", couleur = "encre", taille = 62, hauteur = 110, x = 76, y = 50, opacite = 0.6, cles = [{ t = 2 }, { t = 4.6, x = 122 }] },
+  { nom = "s", image = "dessin/soldat", taille = 6, x = 24, y = 48, copies = [[6, 6]], cles = [{ t = 2 }, { t = 4.6, x = 50 }] },
+]
+bulles = [{ sur = "z", texte = "Ils étaient là", debut = 4.8 }]

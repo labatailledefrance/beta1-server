@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use bevy::log::{info, warn};
 use clap::Parser;
 
+use beta1_server::admin::{self, AdminPlugin, Ecoute};
 use beta1_server::app;
 use beta1_server::arret::{Arret, ArretPlugin};
 use beta1_server::catalogue;
@@ -28,6 +29,10 @@ struct Args {
     /// Adresse d'écoute du WebSocket.
     #[arg(long, default_value = "0.0.0.0:7425")]
     listen: String,
+    /// Adresse du panneau d'administration, une page web : sur cette machine seulement (127.0.0.1 ou [::1]), à
+    /// atteindre par `kubectl port-forward`. `off` : pas de panneau.
+    #[arg(long, env = "LBDF_ADMIN", value_name = "ADRESSE", default_value = "127.0.0.1:7426")]
+    admin: Ecoute,
     /// Threads de la simulation.
     #[arg(long, default_value_t = 16)]
     threads: usize,
@@ -68,8 +73,8 @@ struct Args {
     /// seulement (écoute sur 127.0.0.1 ou ::1, sans instantanés), jamais en partie (A-02).
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=16))]
     vitesse: u8,
-    /// Avant une mise à jour : dit si ce serveur reprendrait la partie de `--sauvegardes`, puis sort,
-    /// en échec s'il la remettrait à zéro. N'écrit rien.
+    /// Avant une mise à jour : reprend la partie de `--sauvegardes` sans la jouer, dit si elle est gardée, puis sort ; en
+    /// échec si elle ne l'est pas. N'écrit rien.
     #[arg(long, requires = "sauvegardes")]
     partie_gardee: bool,
     /// Banc d'essai : reprend cet instantané, même d'une autre saison (même catalogue, mêmes
@@ -164,9 +169,13 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     }
     if let Some(d) = args.sauvegardes.as_ref().filter(|_| args.partie_gardee) {
         match sauvegarde::partie_gardee(d, &sauvegarde::entete_de(&monde)) {
-            Ok(Some(tick)) => println!("partie gardée : reprise au tick {tick}"),
+            Ok(Some(r)) => {
+                let tick = r.entete.tick;
+                sauvegarde::reprise::essayer(monde, r, args.threads).map_err(|e| format!("partie non gardée : {e}"))?;
+                println!("partie gardée : reprise au tick {tick}");
+            }
             Ok(None) => println!("aucune partie en cours dans {}", d.display()),
-            Err(raison) => return Err(format!("partie remise à zéro : {raison}").into()),
+            Err(raison) => return Err(format!("partie non gardée : {raison}").into()),
         }
         return Ok(());
     }
@@ -216,6 +225,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     reseau::listen(ecoute, shared);
+    admin::ouvrir(args.admin, &app);
     arret.commencer();
     // Arrêt sur erreur (tile illisible, construction du scénario refusée…) : code d'échec.
     if app.run().is_error() {
@@ -277,7 +287,8 @@ fn monter(
         );
     }
     app.add_plugins((
-        ReseauPlugin(shared),
+        ReseauPlugin(shared.clone()),
+        AdminPlugin(shared),
         EnregistrementPlugin,
         sauvegarde::SauvegardePlugin {
             // Rien ne s'y écrit au contrôle : aucun tick ne se joue.
@@ -310,7 +321,10 @@ fn reprendre(args: &Args, monde: &mut app::Monde) -> Result<(), String> {
                 }
                 monde.reprise = Some(Arc::new(r));
             }
-            None => info!("aucun instantané de ce monde dans {} : partie neuve", d.display()),
+            None => {
+                sauvegarde::verifier_neuve(d, &attendu)?;
+                info!("aucun instantané de cette saison dans {} : partie neuve", d.display());
+            }
         }
     }
     if let Some(f) = &args.banc {

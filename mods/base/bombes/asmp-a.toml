@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # ASMP-A (documentation/game-elements/units/aerien/rafale.md) : missile air-sol moyenne portée
-# amélioré, tête nucléaire aéroportée (TNA) de 300 kt, tiré par un Rafale M du Charles de Gaulle
-# sur un vote des joueurs (G-05, H-04). Statoréacteur, environ Mach 3 ; quelques centaines de
+# amélioré, tête nucléaire de 1 kt, tiré par un Rafale M du Charles de Gaulle sur un vote des
+# joueurs (G-05, H-04). Statoréacteur, environ Mach 3 ; quelques centaines de
 # kilomètres de portée. Valeurs publiques approchées, toutes à vérifier (D-06).
 [bombe]
 munition = "asmp-a"
@@ -13,12 +13,13 @@ ecart_sans_guidage = 50.0
 # Centrale à inertie : il passe au travers des nuages (A-11).
 tous_temps = true
 
-# Sa charge (G-05) : 300 kt (3 × 10⁸ kg d'équivalent TNT), explosion aérienne à 1,5 km, qui
-# s'entend de très loin.
+# Sa charge (G-05) : 1 kt (10⁶ kg d'équivalent TNT), explosion aérienne à 220 m : assez haut pour que la
+# boule de feu ne touche pas le sol, assez bas pour que le souffle porte.
 [bombe.charge]
-rendement = 3.0e8
-hauteur = 1500.0
-bruit = 100000.0
+rendement = 1.0e6
+hauteur = 220.0
+# La portée du bruit suit la racine cubique du rendement, comme le souffle.
+bruit = 15000.0
 nucleaire = true
 
 # Arme nucléaire : une tête, tirée d'un avion.

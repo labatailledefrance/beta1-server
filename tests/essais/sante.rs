@@ -15,6 +15,7 @@ use beta1_server::corps::{Corps, Tombe};
 use beta1_server::logistique::Depot;
 use beta1_server::sante::{self, Blesse, Blessure, CivilsPerdus, Deces, PERIODE, Sante, UnitePerdue, creneau};
 use beta1_server::unites::{ABord, Feu, OrdreJoueur, Unite};
+use beta1_server::vehicules::Passagers;
 
 /// Tile des groupes (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -277,6 +278,14 @@ fn a_bord_du_sanitaire_un_blesse_grave_tient() {
     let sursis = ((1.0 - r.stabilisation) * PERIODE as f32).round() as u64;
     assert_eq!(meurt(&mut a), avant + 20 * sursis);
     assert_eq!(sante(&mut a, ISOLE).unwrap().provisions.materiel, trousse, "l'équipage a de quoi");
+    // Mort à bord, il rend sa place.
+    let mut q = a.world_mut().query::<(&Unite, &Passagers)>();
+    let mut a_bord = |a: &App| q.iter(a.world()).find(|(u, _)| u.numero == VSS).map(|(_, p)| p.liste.clone());
+    assert_eq!(a_bord(&a), Some(vec![ISOLE]));
+    a.world_mut().write_message(Deces { unite: ISOLE });
+    app::avancer_de(&mut a, 2 * PERIODE);
+    assert!(sante(&mut a, ISOLE).is_none());
+    assert_eq!(a_bord(&a), Some(vec![]));
 }
 
 /// Opérés puis amputés, un infirmier prend un poste à l'hôpital, sans arme, et soigne encore ; un fusilier, dont le métier n'en

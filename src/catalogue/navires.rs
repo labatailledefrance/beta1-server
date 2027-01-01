@@ -1,6 +1,5 @@
 //! Navires du catalogue compilés : leur carburant, leur canon et leurs armes de bord désignent des ressources et des armes par indice.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{
@@ -9,11 +8,11 @@ use beta1_common::catalogue::{
 
 use super::objets::{self, Objet};
 use super::scenario::quantites;
-use super::{Erreurs, Lu, armes as compiler_armes, id_ressource};
+use super::{Erreurs, Objets, armes as compiler_armes, id_ressource, numero};
 
 /// Navires, par identifiant ; `ressources` et `armes` : tous les types, triés par identifiant.
 pub(super) fn compiler(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     (ressources, armes): (&[TypeRessource], &[TypeArme]),
     erreurs: &mut Erreurs,
 ) -> Vec<TypeNavire> {
@@ -72,7 +71,7 @@ pub(super) fn compiler(
 
 /// Canon compilé ; `None`, erreur rapportée, si son arme est inconnue ou ne tire pas d'obus en indirect.
 fn canon(c: &objets::CanonNaval, armes: &[TypeArme], chemin: &Path, erreurs: &mut Erreurs) -> Option<CanonNaval> {
-    let arme = armes.binary_search_by(|a| a.id.as_str().cmp(&c.arme)).ok();
+    let arme = numero(armes, |x| &x.id, &c.arme);
     let tire =
         |k: &usize| armes[*k].indirect.is_some() && armes[*k].munitions.first().is_some_and(|m| m.obus.is_some());
     let Some(k) = arme.filter(tire) else {

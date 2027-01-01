@@ -45,6 +45,46 @@ jobs:
         i=$($banc --scene officiel --ticks 1000 --threads 16 --hash)
         echo "Partie officielle, 1 thread : $h ; 16 threads : $i"
         test "$h" = "$i"
+        # Une partie de la version en place se reprend avec celle-ci (A-13) : l'image publiée de main joue une minute la
+        # partie officielle, sans l'outre-mer, et s'arrête ; celle-ci dit si elle la garde, la joue, et garde aussi la sienne.
+        image=ghcr.io/labatailledefrance/beta1-server:main
+        tiles=$(realpath ../data/generated/essai-ci/publication)
+        anciens=$(mktemp -d)
+        nouveaux=$(mktemp -d)
+        monde=$(mktemp -d)
+        docker create --name mods "$image"
+        docker cp mods:/mods/base "$anciens/base"
+        docker rm mods
+        cp -r mods/base "$nouveaux/base"
+        $banc --metropole "$anciens"
+        $banc --metropole "$nouveaux"
+        docker run --detach --name avant --user "$(id -u)" --publish 127.0.0.1:7425:7425 \
+          --volume "$tiles:/tiles:ro" --volume "$anciens:/mods:ro" --volume "$monde:/monde" \
+          "$image" --mod base,metropole --tiles /tiles --sauvegardes /monde --threads 4
+        curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:7425/etat > /dev/null \
+          || { docker logs avant; exit 1; }
+        sleep 60
+        docker stop --time 90 avant
+        docker logs --tail 5 avant
+        docker rm avant
+        gardee() {
+          target/release/beta1-server --mods "$nouveaux" --mod base,metropole --tiles "$tiles" --sauvegardes "$monde" \
+            --threads 4 --partie-gardee | tee garde.txt
+          grep -q '^partie gardée' garde.txt
+        }
+        # Le format 99 ne dit pas ses numéros : il ne se reprend que du catalogue exact de la partie officielle, pas de
+        # celui-ci, réduit. Celle-ci doit le refuser, puis jouer la sienne.
+        dernier=$(find "$monde" -maxdepth 1 -name 'monde-*.lbdf' | sort | tail -n 1)
+        if [ "$(od -An -tu4 -j8 -N4 "$dernier" | tr -d ' ')" = 99 ]; then
+          if gardee; then exit 1; fi
+          rm "$monde"/monde-*.lbdf
+        else
+          gardee
+        fi
+        timeout --signal TERM 90 target/release/beta1-server --mods "$nouveaux" --mod base,metropole --tiles "$tiles" \
+          --sauvegardes "$monde" --threads 4 --listen 127.0.0.1:7425 || test $? = 124
+        gardee
+        ls -R "$monde"
         mkdir -p mesures
         chiffres=$($banc --threads 4 --csv 2> >(tee banc.txt >&2))
         joueurs=$($banc --threads 4 --ticks 1400 --clients 20 --csv 2> >(tee joueurs.txt >&2))

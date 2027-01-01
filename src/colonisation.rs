@@ -24,6 +24,7 @@ use bevy::prelude::*;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::EtapeConvoi;
 
+use crate::aeronefs::SoutesAeronefs;
 use crate::app::{Phase, Tick, secondes, ticks_de};
 use crate::batiments::{Degats, FeuxBatiments, brulent, habitable};
 use crate::catalogue::Catalogue;
@@ -90,6 +91,7 @@ impl Plugin for ColonisationPlugin {
                     .in_set(Phase::Logistique)
                     .in_set(Colonisation)
                     .after(Debarquements)
+                    .after(SoutesAeronefs)
                     .before(Vie),
             );
     }

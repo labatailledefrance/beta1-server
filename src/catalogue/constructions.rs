@@ -1,7 +1,6 @@
 //! Constructions du catalogue compilées (B-05) : leurs bâtisseurs, leurs matériaux et le
 //! combustible d'un incinérateur, ce que consomment ses installations électriques, par indice.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{
@@ -9,13 +8,13 @@ use beta1_common::catalogue::{
 };
 
 use super::objets::{Construction, Objet, compiler_electrique};
-use super::{Erreurs, Lu, id_regiment, id_ressource};
+use super::{Erreurs, Objets, id_regiment, id_ressource, numero};
 
 /// Compile les constructions, dans l'ordre de leurs identifiants ; `ressources`, `unites` et `regiments` : tous,
 /// triés de même. Celles qui renvoient à un objet inconnu sont signalées, et laissées de
 /// côté.
 pub(super) fn compiler(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     ressources: &[TypeRessource],
     (unites, regiments): (&[TypeUnite], &[Regiment]),
     erreurs: &mut Erreurs,
@@ -39,13 +38,13 @@ fn une(
 ) -> Option<TypeConstruction> {
     let mut batisseurs = Vec::with_capacity(c.batisseurs.len());
     for b in &c.batisseurs {
-        match unites.binary_search_by(|u| u.id.as_str().cmp(b)) {
+        match numero(unites, |x| &x.id, b) {
             // Un véhicule qui n'est pas un engin du génie n'a pas de bras.
-            Ok(i) if unites[i].bras() == 0 => {
+            Some(i) if unites[i].bras() == 0 => {
                 erreurs.ajouter(chemin, format!("batisseurs : « {b} » est un véhicule sans `travaux`"));
             }
-            Ok(i) => batisseurs.push(IdUnite(i as u16)),
-            Err(_) => erreurs.ajouter(chemin, format!("batisseurs : aucune unité « {b} »")),
+            Some(i) => batisseurs.push(IdUnite(i as u16)),
+            None => erreurs.ajouter(chemin, format!("batisseurs : aucune unité « {b} »")),
         }
     }
     if batisseurs.len() < c.batisseurs.len() {

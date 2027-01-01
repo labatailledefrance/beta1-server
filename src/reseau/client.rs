@@ -18,6 +18,7 @@ use super::budgets::{Reste, budgets};
 use super::liaison::{self, Liaison};
 use super::meteo::SuiviMeteo;
 use super::reveil::Reveil;
+use super::verrous::Joueur;
 use super::{
     Instantane, Quota, Shared, Suivi, SuiviComptes, SuiviControle, SuiviItineraires, SuiviOrganigramme, SuiviRecherche,
     SuiviTransports, SuiviUnites, actions_vues, actives_vues, alertes_vues, au_lointain, cargaisons_vues,
@@ -83,6 +84,8 @@ pub(super) struct Client {
     alertes: Option<u64>,
     /// Numéro de la prochaine parole à lui envoyer.
     paroles: u32,
+    /// Version des régiments pris envoyés ; rien tant qu'aucun ne l'a été (version 0).
+    verrous: u64,
     /// Actions et zones actives envoyées.
     actions: (Vec<ActionVue>, Vec<ZoneActive>),
     /// Votes (version, nombre), dissuasion, poches de survivants, garnisons et électricité (versions) envoyés ;
@@ -136,6 +139,7 @@ impl Client {
             passagers: BTreeMap::new(),
             alertes: None,
             paroles: 0,
+            verrous: 0,
             actions: (Vec::new(), Vec::new()),
             votes: Some((0, 0)),
             dissuasion: Some(0),
@@ -197,11 +201,28 @@ impl Client {
             }
             Ok(ClientMessage::Parler { auteur, texte, lieu }) => {
                 if quota.parole() {
-                    shared.paroles.dire(shared.tick.load(Ordering::Relaxed), auteur, texte, lieu);
+                    // Exclu à l'instant : ce qu'il demande encore n'est plus à faire.
+                    let Some(couleur) = shared.nommer(connexion, &auteur) else { return false };
+                    shared.paroles.dire(shared.tick.load(Ordering::Relaxed), (auteur, couleur), texte, lieu);
                     Ok(())
                 } else {
                     Err(RaisonPerdu::Debit)
                 }
+            }
+            Ok(ClientMessage::Verrouiller { regiment, auteur }) => {
+                if quota.parole() {
+                    // Exclu à l'instant : ce qu'il demande encore n'est plus à faire.
+                    let Some(couleur) = shared.nommer(connexion, &auteur) else { return false };
+                    let joueur = Joueur { connexion, auteur, couleur };
+                    let pris = shared.verrous.prendre(regiment, joueur, &shared.organigramme(), Instant::now());
+                    if pris { Ok(()) } else { Err(RaisonPerdu::Verrou) }
+                } else {
+                    Err(RaisonPerdu::Debit)
+                }
+            }
+            Ok(ClientMessage::Liberer { regiment }) => {
+                shared.verrous.rendre(regiment, connexion);
+                Ok(())
             }
             Ok(ClientMessage::Hello { .. }) | Err(_) => return false,
         };
@@ -252,10 +273,11 @@ impl Client {
         urgents.into_iter().chain(zombies).chain(autres).collect()
     }
 
-    /// Ce qui part toujours, et d'abord : votes, alertes, paroles, dissuasion, explosions nucléaires.
+    /// Ce qui part toujours, et d'abord : votes, alertes, paroles, régiments pris, dissuasion, explosions nucléaires.
     fn urgent(&mut self, inst: &Instantane, shared: &Shared) -> Vec<ServerMessage> {
         let paroles = shared.paroles.nouvelles(&mut self.paroles);
-        let mut messages = vec![self.votes(inst), alertes_vues(inst, &mut self.alertes), paroles];
+        let verrous = shared.verrous.nouvelle(self.connexion, &mut self.verrous, Instant::now());
+        let mut messages = vec![self.votes(inst), alertes_vues(inst, &mut self.alertes), paroles, verrous];
         if self.dissuasion != Some(inst.dissuasion.0) {
             messages.push(Some(ServerMessage::Dissuasion(inst.dissuasion.1.clone())));
             self.dissuasion = Some(inst.dissuasion.0);

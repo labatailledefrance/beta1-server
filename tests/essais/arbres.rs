@@ -29,7 +29,12 @@ const CHUTE: u64 = secondes(2);
 
 /// Mod `base` et un scénario d'essai vide : les deux tiles actives, ni unité ni zombie.
 fn catalogue() -> Catalogue {
-    commun::avec_scenario(
+    // De quoi coucher deux tiles entières d'un coup.
+    let grosse = commun::fichier_de_base(
+        "bombes/asmp-a.toml",
+        &[("rendement = 1.0e6", "rendement = 3.0e8"), ("hauteur = 220.0", "hauteur = 1500.0")],
+    );
+    commun::avec_objets(
         "essai-arbres",
         r#"[scenario]
 graine = 2030
@@ -38,6 +43,7 @@ type_zombie = "ordinaire"
 zones_peuplees = []
 tiles_actives = [{ zone = "LAMB93", x = [146, 147], y = [6837, 6837] }]
 "#,
+        &[("bombes/asmp-a.toml", &grosse)],
     )
 }
 
@@ -161,7 +167,7 @@ fn ni_les_buissons_ni_la_prairie_ne_barrent_rien() {
     }
 }
 
-/// Une arme nucléaire à 4 km de là couche la forêt entière, vers l'est, après le passage du front.
+/// Une arme de 300 kt à 4 km de là couche la forêt entière, vers l'est, après le passage du front.
 #[test]
 fn une_arme_nucleaire_couche_la_foret() {
     let p = publication(FEUILLUS);

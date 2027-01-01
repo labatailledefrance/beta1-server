@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="jeton" content="{{JETON}}">
+<title>Administration - La Bataille de France</title>
+<style nonce="{{NONCE}}">
+:root {
+  color-scheme: light dark;
+  --fond: #f5f6f4; --carte: #fff; --texte: #1d211c; --discret: #5f665c; --trait: #d5d9d1;
+  --accent: #2f5d3a; --sur-accent: #fff; --danger: #a32a1c; --choisi: #e4ecdf;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond: #161915; --carte: #1f231e; --texte: #e6e9e3; --discret: #a0a89b; --trait: #363c33;
+    --accent: #86b98f; --sur-accent: #10240f; --danger: #ef8d7e; --choisi: #2c3a2b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 70rem; margin: 0 auto; padding: 1.5rem 1rem 6rem; display: grid; gap: 1.25rem; }
+h1 { font-size: 1.4rem; margin: 0; }
+h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
+h3 { font-size: 1rem; margin: 0 0 .5rem; }
+section { background: var(--carte); border: 1px solid var(--trait); border-radius: 8px; padding: 1rem; min-width: 0; }
+dl { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: .75rem 0 0; }
+dt { color: var(--discret); font-size: .85rem; }
+dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rangee { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: .75rem; }
+.rangee:last-child { margin-bottom: 0; }
+.large { flex: 1 1 14rem; }
+label { display: grid; gap: .2rem; font-size: .85rem; color: var(--discret); }
+input, select, button { font: inherit; min-height: 2.4rem; padding: .35rem .7rem; border-radius: 6px; max-width: 100%; }
+input, select { border: 1px solid var(--trait); background: var(--fond); color: var(--texte); width: 100%; }
+button { border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer; }
+button.fort { background: var(--accent); color: var(--sur-accent); }
+button.danger { border-color: var(--danger); color: var(--danger); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.defile { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .4rem .6rem .4rem 0; border-top: 1px solid var(--trait); }
+th { color: var(--discret); font-size: .85rem; font-weight: 500; border-top: 0; }
+td.nombre, th.nombre { text-align: right; font-variant-numeric: tabular-nums; }
+td.geste { text-align: right; }
+tr.choisi { background: var(--choisi); }
+.vide, .note { color: var(--discret); }
+.note { font-size: .9rem; margin: .5rem 0 0; }
+.deux { display: grid; gap: 1.25rem; }
+@media (min-width: 56rem) { .deux { grid-template-columns: 1fr 1fr; } }
+#avis {
+  position: fixed; inset: auto 1rem 1rem; margin: 0 auto; max-width: 36rem; padding: .75rem 1rem; border-radius: 8px;
+  background: var(--accent); color: var(--sur-accent);
+}
+#avis.erreur { background: var(--danger); color: var(--fond); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>La Bataille de France, administration</h1>
+    <dl id="etat"></dl>
+  </section>
+
+  <section>
+    <h2>Annonce</h2>
+    <form id="annonce" class="rangee">
+      <label class="large">Message à tous les joueurs
+        <input id="texte" maxlength="200" autocomplete="off" required>
+      </label>
+      <button class="fort">Envoyer</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Joueurs</h2>
+    <div class="rangee">
+      <label>Durée d'une exclusion
+        <select id="minutes">
+          <option value="10">10 minutes</option>
+          <option value="60">1 heure</option>
+          <option value="1440">24 heures</option>
+          <option value="0">Jusqu'au redémarrage</option>
+        </select>
+      </label>
+    </div>
+    <div class="defile">
+      <table>
+        <thead><tr><th>Connexion</th><th>Pseudo</th><th>Adresse masquée</th><th>Présent depuis</th><th></th></tr></thead>
+        <tbody id="joueurs"></tbody>
+      </table>
+    </div>
+    <p class="note">Le pseudo s'affiche quand le joueur a écrit dans la discussion.</p>
+  </section>
+
+  <div class="deux">
+    <section>
+      <h2>Exclusions</h2>
+      <div class="defile">
+        <table>
+          <thead><tr><th>Pseudo</th><th>Adresse masquée</th><th>Fin</th><th></th></tr></thead>
+          <tbody id="exclusions"></tbody>
+        </table>
+      </div>
+    </section>
+    <section>
+      <h2>Régiments réservés</h2>
+      <div class="defile">
+        <table>
+          <thead><tr><th>Régiment</th><th>Joueur</th><th>Fin</th><th></th></tr></thead>
+          <tbody id="regiments"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <section>
+    <h2>Dépôts</h2>
+    <form id="recherche" class="rangee">
+      <label class="large">Lieu ou numéro
+        <input id="lieu" autocomplete="off" placeholder="Brest, 12">
+      </label>
+      <label class="large">Qui contient
+        <select id="filtre"><option value="">Toutes les ressources</option></select>
+      </label>
+      <button class="fort">Chercher</button>
+    </form>
+    <div class="deux">
+      <div>
+        <div class="defile">
+          <table>
+            <thead><tr><th>Dépôt</th><th>Lieu proche</th><th>État</th><th class="nombre" id="colonne">Ressources</th></tr></thead>
+            <tbody id="depots"></tbody>
+          </table>
+        </div>
+        <p class="note" id="total"></p>
+      </div>
+      <div id="depot" hidden>
+        <h3 id="titre"></h3>
+        <form id="ajuster">
+          <div class="rangee">
+            <label class="large">Ressource <select id="ressource"></select></label>
+            <label class="large"><span id="unite">Quantité</span>
+              <input id="quantite" type="number" min="0" step="any" required>
+            </label>
+          </div>
+          <div class="rangee">
+            <button name="geste" value="ajouter">Ajouter</button>
+            <button name="geste" value="retirer">Retirer</button>
+            <button name="geste" value="fixer">Fixer à</button>
+          </div>
+        </form>
+        <div class="defile">
+          <table>
+            <thead><tr><th>Stock</th><th class="nombre">Quantité</th><th></th></tr></thead>
+            <tbody id="stocks"></tbody>
+          </table>
+        </div>
+        <p class="note" id="conteneurs"></p>
+      </div>
+    </div>
+  </section>
+</main>
+<p id="avis" role="status" hidden></p>
+
+<script nonce="{{NONCE}}">
+'use strict';
+const jeton = document.querySelector('meta[name=jeton]').content;
+const $ = (id) => document.getElementById(id);
+const nombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+
+// Un élément et ce qu'il contient ; un texte reste un texte.
+function el(nom, proprietes, ...contenu) {
+  const e = Object.assign(document.createElement(nom), proprietes);
+  e.append(...contenu);
+  return e;
+}
+const cellule = (texte, classe = '') => el('td', { className: classe }, String(texte));
+const bouton = (texte, classe, onclick) => el('td', { className: 'geste' }, el('button', { type: 'button', className: classe, onclick }, texte));
+
+// Une demande au serveur ; avec un corps, une action.
+async function demander(chemin, corps) {
+  const action = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-LBDF-Jeton': jeton },
+    body: JSON.stringify(corps),
+  };
+  let reponse;
+  try {
+    reponse = await fetch(chemin, corps === undefined ? {} : action);
+  } catch {
+    throw new Error('Le serveur ne répond pas.');
+  }
+  const v = await reponse.json();
+  if (!reponse.ok) throw new Error(v.erreur);
+  return v;
+}
+
+let extinction = 0;
+function dire(texte, erreur = false) {
+  const avis = $('avis');
+  avis.textContent = texte;
+  avis.className = erreur ? 'erreur' : '';
+  avis.hidden = false;
+  clearTimeout(extinction);
+  extinction = setTimeout(() => { avis.hidden = true; }, 6000);
+}
+
+// Fait une action et dit ce qu'il en est ; vrai si elle est faite.
+async function agir(chemin, corps) {
+  try {
+    dire((await demander(chemin, corps)).fait);
+    relever();
+    return true;
+  } catch (e) {
+    dire(e.message, true);
+    return false;
+  }
+}
+
+function duree(secondes) {
+  const min = Math.floor(secondes / 60);
+  if (min < 1) return "moins d'une minute";
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  return h < 48 ? `${h} h ${String(min % 60).padStart(2, '0')}` : `${Math.floor(h / 24)} jours`;
+}
+
+// Ne refait un tableau que s'il a changé : le bouton qu'on vise ne bouge pas.
+const montres = {};
+function remplir(id, lignes, vide, dessiner) {
+  const cle = JSON.stringify(lignes);
+  if (montres[id] === cle) return;
+  montres[id] = cle;
+  const rien = () => el('tr', {}, el('td', { className: 'vide', colSpan: 5 }, vide));
+  $(id).replaceChildren(...(lignes.length ? lignes.map(dessiner) : [rien()]));
+}
+
+function montrerEtat(e) {
+  const instantane = e.instantane_age_s === null ? 'aucun depuis le démarrage' : `il y a ${duree(e.instantane_age_s)}`;
+  const max = e.joueurs_max ? ` sur ${e.joueurs_max}` : '';
+  const lignes = [
+    ['Joueurs', `${e.joueurs.length}${max}`],
+    ['Vitesse du temps', `${e.cadence} %`],
+    ['Dernière sauvegarde', instantane],
+    ['Durée de la partie', duree(e.duree_s)],
+    ['Tick', nombre.format(e.tick)],
+    ['Version', e.version],
+  ];
+  $('etat').replaceChildren(...lignes.map(([nom, valeur]) => el('div', {}, el('dt', {}, nom), el('dd', {}, valeur))));
+}
+
+function montrerJoueurs(e) {
+  const joueurs = e.joueurs.map((j) => ({ ...j, duree_s: duree(j.duree_s) }));
+  remplir('joueurs', joueurs, 'Personne.', (j) => el('tr', {},
+    cellule(j.connexion), cellule(j.pseudo ?? '?'), cellule(j.joueur), cellule(j.duree_s),
+    bouton('Exclure', 'danger', () => exclure(j))));
+  const exclus = e.exclusions.map((x) => ({ ...x, reste_s: x.reste_s === null ? 'au redémarrage' : `dans ${duree(x.reste_s)}` }));
+  remplir('exclusions', exclus, 'Aucune.', (x) => el('tr', {},
+    cellule(x.pseudo ?? '?'), cellule(x.joueur), cellule(x.reste_s),
+    bouton('Lever', '', () => agir('/api/lever', { numero: x.numero }))));
+  const regiments = e.regiments.map((r) => ({ ...r, reste_s: duree(r.reste_s) }));
+  remplir('regiments', regiments, 'Aucun.', (r) => el('tr', {},
+    cellule(r.nom), cellule(r.auteur), cellule(`dans ${r.reste_s}`),
+    bouton('Libérer', '', () => agir('/api/liberer', { regiment: r.numero }))));
+}
+
+function exclure(j) {
+  const choix = $('minutes');
+  const qui = j.pseudo ?? `la connexion ${j.connexion}`;
+  const autres = j.meme_adresse > 1 ? `\n${j.meme_adresse} connexions viennent de la même adresse. Toutes seront coupées.` : '';
+  if (confirm(`Exclure ${qui} ?\nDurée : ${choix.selectedOptions[0].text.toLowerCase()}.${autres}`)) {
+    agir('/api/exclure', { connexion: j.connexion, minutes: Number(choix.value) });
+  }
+}
+
+async function relever() {
+  try {
+    const e = await demander('/api/etat');
+    montrerEtat(e);
+    montrerJoueurs(e);
+  } catch (e) {
+    dire(e.message, true);
+  }
+}
+
+let ressources = [];
+// Dernière recherche, et dépôt ouvert.
+let cherche = null;
+let choisi = null;
+
+const nomDuDepot = (d) => (d.navire === null ? `Dépôt ${d.numero}` : `Soute du navire ${d.navire}`);
+
+async function chercher() {
+  if (!cherche) return;
+  const { total, depots } = await demander('/api/depots', cherche);
+  const filtre = cherche.ressource;
+  $('colonne').textContent = filtre === null ? 'Ressources' : ressources[filtre].nom;
+  const lignes = depots.map((d) => ({ d, filtre, choisi: d.numero === choisi }));
+  remplir('depots', lignes, 'Aucun dépôt trouvé.', (l) => {
+    const lieu = l.d.lieu ? `${l.d.lieu.nom}, à ${nombre.format(l.d.lieu.distance)} m` : '?';
+    const compte = filtre === null ? l.d.stocks.length : nombre.format((l.d.stocks.find((s) => s[0] === filtre) ?? [0, 0])[1]);
+    return el('tr', { className: l.choisi ? 'choisi' : '' },
+      el('td', {}, el('button', { type: 'button', onclick: () => ouvrir(l.d.numero) }, nomDuDepot(l.d))),
+      cellule(lieu), cellule(l.d.ferme ? 'Fermé' : 'Ouvert'), cellule(compte, 'nombre'));
+  });
+  $('total').textContent = total > depots.length ? `${depots.length} dépôts sur ${nombre.format(total)}. Précisez la recherche.` : '';
+}
+
+async function montrerDepot() {
+  if (choisi === null) return;
+  const { depots: [d] } = await demander('/api/depots', { texte: String(choisi), ressource: null });
+  $('depot').hidden = !d;
+  if (!d) {
+    choisi = null;
+    return;
+  }
+  $('titre').textContent = nomDuDepot(d) + (d.lieu ? `, ${d.lieu.nom}` : '');
+  remplir('stocks', d.stocks, 'Ce dépôt est vide.', ([r, q]) => el('tr', {},
+    cellule(ressources[r].nom), cellule(`${nombre.format(q)} ${ressources[r].unite}`, 'nombre'),
+    bouton('Choisir', '', () => { $('ressource').value = r; montrerUnite(); $('quantite').focus(); })));
+  $('conteneurs').textContent = d.conteneurs ? `Conteneurs pleins, en plus : ${d.conteneurs}.` : '';
+}
+
+async function rafraichir() {
+  try {
+    await montrerDepot();
+    await chercher();
+  } catch (e) {
+    dire(e.message, true);
+  }
+}
+
+function ouvrir(numero) {
+  choisi = numero;
+  rafraichir();
+}
+
+function montrerUnite() {
+  const r = ressources[$('ressource').value];
+  $('unite').textContent = r ? `Quantité (${r.unite})` : 'Quantité';
+  $('quantite').step = r && r.entiere ? '1' : 'any';
+}
+
+$('ressource').addEventListener('change', montrerUnite);
+
+$('recherche').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const filtre = $('filtre').value;
+  cherche = { texte: $('lieu').value, ressource: filtre === '' ? null : Number(filtre) };
+  rafraichir();
+});
+
+$('ajuster').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const demande = {
+    depot: choisi,
+    ressource: Number($('ressource').value),
+    geste: e.submitter.value,
+    quantite: Number($('quantite').value),
+  };
+  // Le relevé des dépôts se fait chaque seconde.
+  if (await agir('/api/stock', demande)) setTimeout(rafraichir, 1500);
+});
+
+$('annonce').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (await agir('/api/annonce', { texte: $('texte').value })) $('texte').value = '';
+});
+
+(async () => {
+  try {
+    ressources = await demander('/api/ressources');
+  } catch (e) {
+    dire(e.message, true);
+  }
+  const choix = ressources.map((r, k) => ({ k, nom: r.nom })).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  $('filtre').append(...choix.map((r) => el('option', { value: r.k }, r.nom)));
+  $('ressource').append(...choix.map((r) => el('option', { value: r.k }, r.nom)));
+  montrerUnite();
+  await relever();
+  setInterval(relever, 2000);
+})();
+</script>
+</body>
+</html>

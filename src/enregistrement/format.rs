@@ -5,17 +5,21 @@
 use std::io::Read;
 use std::sync::Arc;
 
+use beta1_common::catalogue::IdRessource;
 use beta1_common::codec::{Invalid, Reader, Writer};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::ClientMessage;
 
 use crate::commandement::{Cible, OrdreRecu};
 use crate::dissuasion::Requete;
+use crate::logistique::AjustementStock;
+use crate::logistique::ajustements::Geste;
 use crate::sauvegarde::Entete;
 
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFORDR";
-/// Version du format ; une autre version ne se rejoue pas.
+/// Version du format ; une autre version ne se rejoue pas. Une entrée ajoutée à la suite des autres la garde : les
+/// enregistrements d'avant se lisent toujours pareil.
 pub const FORMAT: u32 = 2;
 
 /// Une entrée de la simulation, venue du dehors.
@@ -36,6 +40,8 @@ pub enum Entree {
     Connectes(Vec<u32>),
     /// Prévision météo ingérée à ce tick.
     Meteo(Arc<Prevision>),
+    /// Stock changé par l'administrateur.
+    Ajustement(AjustementStock),
 }
 
 /// Un bloc du fichier.
@@ -63,6 +69,10 @@ const E_ORDRE: u8 = 0;
 const E_REQUETE: u8 = 1;
 const E_CONNECTES: u8 = 2;
 const E_METEO: u8 = 3;
+const E_AJUSTEMENT: u8 = 4;
+const G_AJOUTER: u8 = 0;
+const G_RETIRER: u8 = 1;
+const G_FIXER: u8 = 2;
 
 impl Bloc {
     /// Tick du bloc.
@@ -151,6 +161,17 @@ impl Entree {
                 w.u8(E_METEO);
                 octets(w, &p.encode_body());
             }
+            Entree::Ajustement(a) => {
+                w.u8(E_AJUSTEMENT);
+                w.varint(u64::from(a.depot));
+                w.u16(a.ressource.0);
+                w.u8(match a.geste {
+                    Geste::Ajouter(_) => G_AJOUTER,
+                    Geste::Retirer(_) => G_RETIRER,
+                    Geste::Fixer(_) => G_FIXER,
+                });
+                w.f32(a.geste.quantite());
+            }
         }
     }
 
@@ -166,7 +187,7 @@ impl Entree {
                 Entree::Ordre(OrdreRecu { origine, cible, consigne })
             }
             E_REQUETE => {
-                let (origine, votant) = (r.varint()?, votant(r)?);
+                let (origine, votant) = (r.varint()?, entier(r)?);
                 let requete = match lire_message(r)? {
                     ClientMessage::Demander(d) => Requete::Demander(d),
                     ClientMessage::Voter { vote, pour } => Requete::Voter { vote, pour },
@@ -176,9 +197,19 @@ impl Entree {
             }
             E_CONNECTES => {
                 let n = r.varint()?;
-                Entree::Connectes((0..n).map(|_| votant(r)).collect::<Result<_, _>>()?)
+                Entree::Connectes((0..n).map(|_| entier(r)).collect::<Result<_, _>>()?)
             }
             E_METEO => Entree::Meteo(Arc::new(Prevision::decode_body(lire_octets(r)?)?)),
+            E_AJUSTEMENT => {
+                let (depot, ressource) = (entier(r)?, IdRessource(r.u16()?));
+                let geste: fn(f32) -> Geste = match r.u8()? {
+                    G_AJOUTER => Geste::Ajouter,
+                    G_RETIRER => Geste::Retirer,
+                    G_FIXER => Geste::Fixer,
+                    _ => return Err(Invalid),
+                };
+                Entree::Ajustement(AjustementStock { depot, ressource, geste: geste(r.f32()?) })
+            }
             _ => return Err(Invalid),
         })
     }
@@ -203,7 +234,7 @@ fn lire_octets<'a>(r: &mut Reader<'a>) -> Result<&'a [u8], Invalid> {
     r.slice(n)
 }
 
-fn votant(r: &mut Reader) -> Result<u32, Invalid> {
+fn entier(r: &mut Reader) -> Result<u32, Invalid> {
     u32::try_from(r.varint()?).map_err(|_| Invalid)
 }
 
@@ -307,6 +338,7 @@ mod tests {
             tick: 6_000,
             hash: 7,
             depart: 1_900_000_000_000,
+            numerotation: Arc::default(),
         }
     }
 
@@ -314,6 +346,7 @@ mod tests {
         let but = Pos { tile: TileId { ix: 146, iy: 6839 }, local: [12.5, -3.25] };
         let ordre = |cible, consigne| Entree::Ordre(OrdreRecu { origine: 9, cible, consigne });
         let voix = |votant, requete| Entree::Requete { origine: 300, votant, requete };
+        let stock = |geste| Entree::Ajustement(AjustementStock { depot: 40_000, ressource: IdRessource(300), geste });
         vec![
             Bloc::Entrees {
                 tick: 6_001,
@@ -323,6 +356,9 @@ mod tests {
                     voix(1, Requete::Demander(Demande::FrappeNucleaire { avion: 4, cible: but })),
                     voix(2, Requete::Voter { vote: 1, pour: false }),
                     Entree::Connectes(vec![1, 2]),
+                    stock(Geste::Ajouter(1.5)),
+                    stock(Geste::Retirer(0.0)),
+                    stock(Geste::Fixer(1e6)),
                 ],
             },
             Bloc::Repere { tick: 12_000, hash: u64::MAX },

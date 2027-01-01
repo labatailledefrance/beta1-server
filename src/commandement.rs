@@ -21,9 +21,9 @@
 //! - le reste : toutes ses unités reçoivent la consigne telle quelle, et chacune l'applique ou
 //!   l'ignore selon ce qu'elle sait faire.
 //!
-//! **Tout le monde commande tout** (H-03) : aucun verrou, aucun propriétaire. Les ordres
-//! s'appliquent dans leur ordre d'arrivée, le dernier l'emporte ; leur auteur ne sert qu'à lui
-//! répondre.
+//! **Tout le monde commande tout** (H-03), sauf un régiment dont un joueur a pris le contrôle exclusif : les ordres des
+//! autres n'arrivent pas jusqu'ici ([`crate::reseau::verrous`]). Les ordres s'appliquent dans leur ordre d'arrivée, le
+//! dernier l'emporte ; leur auteur ne sert qu'à lui répondre.
 //!
 //! Un ordre donné à une formation remplace celui de toutes ses unités, même donné plus bas.
 //! Un ordre donné plus bas (à une subordonnée, à des unités, ou un réflexe) la rend

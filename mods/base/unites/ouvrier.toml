@@ -5,7 +5,7 @@
 [unite]
 itineraire = "pieton"
 vitesse_marche = 1.4
-vitesse_course = 3.0
+vitesse_course = 4.0
 modele = "ouvrier"
 civil = true
 

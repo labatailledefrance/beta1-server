@@ -1,14 +1,13 @@
 //! Catégories de lieux (C-02) : le code de chacune ([`Categories`]), que désignent les types de lieux et les scénarios, et
 //! ce qu'on en montre ([`compiler`]).
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::affichage::lieux::CategorieLieux;
 use beta1_common::lieux::{CATEGORIES, MAX_CATEGORIES};
 
 use super::objets::Objet;
-use super::{Erreurs, Lu};
+use super::{Erreurs, Objets};
 
 /// Catégories que les mods ajoutent à celles de la chaîne, par identifiant croissant : leurs codes suivent les siens.
 pub(super) struct Categories(pub(super) Vec<String>);
@@ -27,10 +26,7 @@ impl Categories {
 }
 
 /// Les catégories ajoutées, et l'apparence de toutes, par identifiant croissant.
-pub(super) fn compiler(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    erreurs: &mut Erreurs,
-) -> (Categories, Vec<CategorieLieux>) {
+pub(super) fn compiler(objets: &Objets, erreurs: &mut Erreurs) -> (Categories, Vec<CategorieLieux>) {
     let (mut nouvelles, mut vues): (Vec<String>, Vec<CategorieLieux>) = (Vec::new(), Vec::new());
     // Celles de la chaîne d'abord : un symbole déjà pris se signale dans le fichier du mod qui le reprend.
     let mut categories = Vec::new();

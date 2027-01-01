@@ -87,13 +87,20 @@ fn instantanes_ecrits_relus_et_tries() {
     }
     assert_eq!(instantanes(&d).len(), sauvegarde::GARDES);
 
-    // Un autre catalogue, d'autres tiles, un autre scénario, une autre saison : refusés, avec la raison.
-    let autre = sauvegarde::Entete { catalogue: [7; 32], ..attendu.clone() };
-    assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("catalogue"));
+    // Un catalogue réglé autrement, mais où chaque numéro désigne le même objet : repris (H-01). D'autres objets, d'autres
+    // tiles, un autre scénario, une autre saison : refusés, avec la raison.
+    let regle = sauvegarde::Entete { catalogue: [7; 32], ..attendu.clone() };
+    assert_eq!(e.reprendre_dans(&regle), Ok(()));
+    let vide = sauvegarde::Entete { numerotation: Default::default(), ..regle.clone() };
+    assert!(e.reprendre_dans(&vide).unwrap_err().starts_with("catalogue"));
+    assert!(vide.reprendre_dans(&attendu).unwrap_err().contains("sans numérotation"));
     // Un autre affichage ou un autre exécutable ne change pas le monde : repris (H-01).
     let autre = sauvegarde::Entete { affichage: [7; 32], serveur: "0.0.0".into(), ..attendu.clone() };
     assert_eq!(e.reprendre_dans(&autre), Ok(()));
-    assert_eq!(sauvegarde::partie_gardee(&d, &autre), Ok(Some(100 + TOUR + 50 * sauvegarde::GARDES as u64)));
+    let gardee = sauvegarde::partie_gardee(&d, &autre).unwrap().expect("la partie en cours");
+    assert_eq!(gardee.entete.tick, 100 + TOUR + 50 * sauvegarde::GARDES as u64);
+    let monde = app::Monde::new(commun::brest(), Some(commun::ouvrir(&[&[T]])), "officiel").unwrap();
+    assert_eq!(sauvegarde::reprise::essayer(monde, gardee, 2), Ok(()));
     let autre = sauvegarde::Entete { publication: "x".into(), ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("tiles"));
     let autre = sauvegarde::Entete { scenario: "essai".into(), ..attendu.clone() };
@@ -102,9 +109,9 @@ fn instantanes_ecrits_relus_et_tries() {
     let autre = sauvegarde::Entete { saison: "2".into(), ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("saison"));
     assert!(sauvegarde::partie_gardee(&d, &autre).unwrap_err().contains("saison « "));
-    // Au banc d'essai, une autre saison passe ; un autre catalogue, non.
+    // Au banc d'essai, une autre saison passe ; un catalogue sans ces objets, non.
     assert_eq!(e.reprendre_au_banc(&autre), Ok(()));
-    let autre = sauvegarde::Entete { catalogue: [7; 32], ..autre };
+    let autre = sauvegarde::Entete { saison: "2".into(), ..vide };
     assert!(e.reprendre_au_banc(&autre).unwrap_err().starts_with("catalogue"));
     assert!(sauvegarde::pour_le_banc(&instantanes(&d)[0], &attendu).is_ok());
     // Fichier abîmé : refusé.
@@ -115,9 +122,16 @@ fn instantanes_ecrits_relus_et_tries() {
     assert!(decoder(&o[..n - 1]).is_err());
 }
 
-/// Après une remise à zéro, les instantanés d'un monde précédent plus avancé (ticks plus hauts)
-/// ne passent pas devant le monde en cours : ils sont supprimés au premier instantané, le
-/// monde en cours est gardé et repris ; le plus récent d'un monde fini est archivé.
+/// Fichiers archivés, par nom.
+fn archives(d: &std::path::Path) -> Vec<String> {
+    let dossier = std::fs::read_dir(d.join(sauvegarde::ARCHIVES)).into_iter().flatten().flatten();
+    let mut noms: Vec<String> = dossier.map(|e| e.file_name().into_string().unwrap()).collect();
+    noms.sort();
+    noms
+}
+
+/// Seuls les plus anciens instantanés de la partie en cours s'effacent ; ceux d'une autre saison, plus avancés ou non, et
+/// les fichiers illisibles vont aux archives (H-01, H-07), et ne sont jamais repris.
 #[test]
 fn rotation_par_monde() {
     let d = commun::dossier();
@@ -133,24 +147,25 @@ fn rotation_par_monde() {
     let ticks =
         || -> Vec<u64> { instantanes(&d).iter().map(|f| sauvegarde::entete_du_fichier(f).unwrap().tick).collect() };
 
-    // Monde précédent : une autre saison, plus avancée ; et un fichier illisible.
+    // Une autre saison, plus avancée : une partie neuve peut commencer à côté.
     let ancien = sauvegarde::Entete { saison: "ancienne".into(), ..attendu.clone() };
     for tick in [2_188_000, 2_194_000, 2_200_000] {
         ecrire(&sauvegarde::Entete { tick, ..ancien.clone() });
     }
+    assert_eq!(sauvegarde::verifier_neuve(&d, &attendu), Ok(()));
+    // Un fichier illisible : c'est peut-être la partie, elle ne commence plus sans l'administrateur.
     std::fs::write(d.join(sauvegarde::nom(3_000_000)), b"abime").unwrap();
-    assert_eq!(instantanes(&d).len(), 4);
     let (reprise, ecartes) = sauvegarde::le_plus_recent(&d, &attendu);
     assert!(reprise.is_none() && ecartes.len() == 4, "{ecartes:?}");
+    assert!(sauvegarde::verifier_neuve(&d, &attendu).unwrap_err().contains("--saison"));
 
-    // Premier instantané du monde en cours : seul gardé, et repris ; le plus récent du monde
-    // précédent est archivé (H-07), jamais repris ; le fichier illisible disparaît.
+    // Premier instantané du monde en cours : seul gardé, et repris ; tout le reste est archivé, rien n'est effacé.
     ecrire(&sauvegarde::Entete { tick: 6_000, ..attendu.clone() });
     assert_eq!(ticks(), [6_000]);
-    let archives: Vec<_> =
-        std::fs::read_dir(d.join(sauvegarde::ARCHIVES)).unwrap().flatten().map(|e| e.path()).collect();
-    assert_eq!(archives.len(), 1, "{archives:?}");
-    let archive = sauvegarde::entete_du_fichier(&archives[0]).unwrap();
+    let rangees = archives(&d);
+    assert_eq!(rangees.len(), 4, "{rangees:?}");
+    assert!(rangees[3].contains("illisible"), "{rangees:?}");
+    let archive = sauvegarde::entete_du_fichier(&d.join(sauvegarde::ARCHIVES).join(&rangees[2])).unwrap();
     assert_eq!((archive.tick, archive.saison.as_str()), (2_200_000, "ancienne"));
     let (reprise, _) = sauvegarde::le_plus_recent(&d, &attendu);
     assert_eq!(reprise.unwrap().entete.tick, 6_000);
@@ -160,44 +175,75 @@ fn rotation_par_monde() {
         ecrire(&sauvegarde::Entete { tick, ..attendu.clone() });
     }
     assert_eq!(ticks(), [24_000, 18_000, 12_000]);
-    let archives = || std::fs::read_dir(d.join(sauvegarde::ARCHIVES)).unwrap().count();
-    assert_eq!(archives(), 1, "rien de plus archivé");
+    assert_eq!(archives(&d).len(), 4, "rien de plus archivé");
 
-    // L'administrateur ouvre une saison (H-07) : partie neuve, la précédente archivée une fois.
-    let nouvelle = sauvegarde::Entete { saison: "2".into(), ..attendu.clone() };
+    // Une mise à jour règle le catalogue autrement : la partie continue, et ses instantanés d'avant vont aux archives
+    // quand leur tour de partir vient.
+    let regle = sauvegarde::Entete { catalogue: [7; 32], ..attendu.clone() };
+    assert_eq!(sauvegarde::le_plus_recent(&d, &regle).0.unwrap().entete.tick, 24_000);
+    ecrire(&sauvegarde::Entete { tick: 30_000, ..regle.clone() });
+    assert_eq!((ticks(), archives(&d).len()), (vec![30_000, 24_000, 18_000], 5));
+
+    // La partie remonte à un instantané plus ancien : les plus avancés ne passent pas devant elle, et restent aux archives.
+    ecrire(&sauvegarde::Entete { tick: 20_000, ..regle.clone() });
+    assert_eq!((ticks(), archives(&d).len()), (vec![20_000, 18_000], 7));
+
+    // L'administrateur ouvre une saison (H-07) : partie neuve, la précédente aux archives.
+    let nouvelle = sauvegarde::Entete { saison: "2".into(), ..regle };
     assert!(sauvegarde::le_plus_recent(&d, &nouvelle).0.is_none());
     ecrire(&sauvegarde::Entete { tick: 6_000, ..nouvelle.clone() });
-    assert_eq!((ticks(), archives()), (vec![6_000], 2));
+    assert_eq!((ticks(), archives(&d).len()), (vec![6_000], 9));
     assert_eq!(sauvegarde::le_plus_recent(&d, &nouvelle).0.unwrap().entete.saison, "2");
 }
 
-/// Une mise à jour qui change le format des instantanés finit un monde aussi : son dernier est
-/// archivé, pas supprimé (H-07).
+/// Un instantané d'un format plus ancien se reprend après ses migrations (H-01) ; d'un format trop ancien ou à venir, il est
+/// refusé, aucune partie ne commence par-dessus, et il va aux archives.
 #[test]
-fn un_autre_format_est_archive() {
+fn les_autres_formats() {
+    use beta1_server::sauvegarde::{FORMAT, migrations::PREMIER};
     let d = commun::dossier();
     let p = commun::ouvrir(&[&[T]]);
     let mut a = app::app(app::Monde::new(commun::brest(), Some(p), "officiel").unwrap(), 1, false);
     app::avancer_de(&mut a, 10);
     let etat = relever(a.world_mut());
-    let e = entete_du_monde(a.world());
-    // Trois instantanés du format précédent, dont l'en-tête ne se lit plus.
-    let avant = sauvegarde::FORMAT - 1;
-    for tick in [3_048_000, 3_054_000, 3_060_000] {
-        let mut b = encoder(&sauvegarde::Entete { tick, ..e.clone() }, &etat);
-        b[8..12].copy_from_slice(&avant.to_le_bytes());
-        std::fs::write(d.join(sauvegarde::nom(tick)), &b).unwrap();
-        assert!(sauvegarde::entete_du_fichier(&d.join(sauvegarde::nom(tick))).is_err());
+    let attendu = entete_du_monde(a.world());
+    let au_format = |format: u32, tick: u64| {
+        let e = sauvegarde::Entete { tick, ..attendu.clone() };
+        let mut b = encoder(&e, &etat);
+        b[8..12].copy_from_slice(&format.to_le_bytes());
+        // Avant le format 100, l'en-tête n'avait pas de numérotation.
+        let (mut avant, mut numeros) = (beta1_common::codec::Writer::default(), beta1_common::codec::Writer::default());
+        e.ecrire(&mut avant);
+        e.numerotation.ecrire(&mut numeros);
+        if format < 100 {
+            b.drain(12 + avant.buf.len()..12 + avant.buf.len() + numeros.buf.len());
+        }
+        b
+    };
+    let (e, migre) = decoder(&au_format(PREMIER, 3_048_000)).unwrap();
+    assert_eq!((e.tick, e.numerotation.est_vide(), migre.differences(&etat)), (3_048_000, true, vec![]));
+    assert_eq!(e.reprendre_dans(&attendu), Ok(()));
+
+    for format in [PREMIER - 1, FORMAT + 1] {
+        assert!(decoder(&au_format(format, 1)).unwrap_err().starts_with(&format!("format {format}")));
+        std::fs::write(d.join(sauvegarde::nom(3_000_000 + u64::from(format))), au_format(format, 1)).unwrap();
+        assert!(sauvegarde::verifier_neuve(&d, &attendu).unwrap_err().contains(&format!("format {format}")));
     }
-    let nouveau = sauvegarde::Entete { tick: 6_000, ..e };
+    let nouveau = sauvegarde::Entete { tick: 6_000, ..attendu.clone() };
     sauvegarde::ecrire(&d, &nouveau, &encoder(&nouveau, &etat), sauvegarde::GARDES).unwrap();
     assert_eq!(instantanes(&d).len(), 1);
-    let archives: Vec<String> = std::fs::read_dir(d.join(sauvegarde::ARCHIVES))
-        .unwrap()
-        .flatten()
-        .map(|e| e.file_name().into_string().unwrap())
-        .collect();
-    assert_eq!(archives, [format!("monde-0000000003060000-format{avant}.lbdf")]);
+    let noms = [PREMIER - 1, FORMAT + 1].map(|f| format!("monde-{:016}-format{f}.lbdf", 3_000_000 + u64::from(f)));
+    assert_eq!(archives(&d), noms);
+}
+
+/// La partie officielle au format 99 n'avait pas de numérotation : celle du mod `base` doit être encore la sienne.
+#[test]
+fn numerotation_du_format_99() {
+    use beta1_server::sauvegarde::migrations::NUMEROTATION_99;
+    let mods = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("mods");
+    let base = beta1_server::catalogue::charger(&mods, &["base".to_owned()]).unwrap();
+    let n = base.numerotation.empreinte();
+    assert_eq!(n, NUMEROTATION_99, "{n:#018x}");
 }
 
 /// Un monde repris de son instantané continue comme s'il ne s'était pas arrêté : même hash

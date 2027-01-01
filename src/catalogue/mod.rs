@@ -11,6 +11,7 @@
 //! mods/<id>/mod.toml                 identifiant, version, dépendances
 //! mods/<id>/**/<objet>.toml          un objet par fichier, l'identifiant est le nom du fichier
 //! mods/<id>/locales/fr/*.ftl         textes (Fluent), clés « <genre>-<identifiant> »
+//! mods/<id>/numeros.toml             numéros de ses objets, que les parties gardent ([`numeros`])
 //! mods/<id>/assets.toml              ses modèles, icônes, sons et textures, sous `assets/`
 //! ```
 //!
@@ -30,6 +31,8 @@ mod constructions;
 mod flotte;
 mod lieux;
 mod navires;
+mod numeros;
+pub mod numerotation;
 pub mod objets;
 mod oceans;
 mod ouverture;
@@ -42,17 +45,20 @@ mod vehicules;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use bevy::prelude::*;
 use fluent_syntax::ast::Entry;
 
 use beta1_common::affichage::{self as aff, Affichage};
-use beta1_common::catalogue::Contenu;
+use beta1_common::catalogue::{Contenu, numero};
 use beta1_common::geo::{Pos, TERRITOIRES, TileId};
 use beta1_common::protocol::TICKS_PER_SECOND;
 use beta1_mods::assets::{Assets, DOSSIER as DOSSIER_ASSETS, FICHIER as FICHIER_ASSETS};
 use beta1_mods::manifeste::{self, Manifeste, Mod};
 
+use numeros::{Numeros, Objets};
+use numerotation::Numerotation;
 use objets::Objet;
 
 /// Dossier des textes dans un mod, et seule langue de la beta 1 (E-05).
@@ -69,7 +75,7 @@ fn compiler_dotation(
     chemin: &Path,
     erreurs: &mut Erreurs,
 ) -> Option<Dotation> {
-    let Ok(i) = armes.binary_search_by(|x| x.id.as_str().cmp(nom)) else {
+    let Some(i) = numero(armes, |x| &x.id, nom) else {
         erreurs.ajouter(chemin, format!("arme « {nom} » : aucune arme de ce nom"));
         return None;
     };
@@ -153,6 +159,8 @@ pub struct Catalogue {
     pub donnees: beta1_common::catalogue::Catalogue,
     /// Affichage : envoyé au client, hors du hash d'état (hash d'affichage).
     pub affichage: Affichage,
+    /// L'objet de chaque numéro : dans l'en-tête des instantanés.
+    pub numerotation: Arc<Numerotation>,
 }
 
 /// Objet lu, avec son fichier.
@@ -161,12 +169,13 @@ struct Lu {
     chemin: PathBuf,
 }
 
-/// Objets par (genre, identifiant), clés Fluent et textes de tous les mods.
-type Fusion = (BTreeMap<(&'static str, String), Lu>, BTreeSet<String>, Vec<Textes>);
+/// Objets, clés Fluent et textes de tous les mods.
+type Fusion = (Objets, BTreeSet<String>, Vec<Textes>);
 
 /// Lit les fichiers des mods, dans leur ordre : l'objet d'un mod suivant remplace celui du même nom.
 fn fusionner(ordre: &[Mod], erreurs: &mut Erreurs) -> Fusion {
-    let (mut objets, mut cles, mut textes): Fusion = Default::default();
+    let (mut objets, mut numeros) = (BTreeMap::new(), Numeros::default());
+    let (mut cles, mut textes) = (BTreeSet::new(), Vec::new());
     for m in ordre {
         let id_mod = &m.manifeste.id;
         let mut fichiers = Vec::new();
@@ -222,8 +231,9 @@ fn fusionner(ordre: &[Mod], erreurs: &mut Erreurs) -> Fusion {
             }
             objets.insert(cle, Lu { objet, chemin });
         }
+        numeros.ajouter(&m.dossier, dans_ce_mod.keys(), erreurs);
     }
-    (objets, cles, textes)
+    (Objets::ranger(objets, &numeros), cles, textes)
 }
 
 /// Charge les mods de `liste` depuis `racine`, les fusionne, les valide et les compile.
@@ -377,16 +387,16 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
 }
 
 /// Postes à l'arrière des amputés (A-18) : un fantassin, autre que soi.
-fn reaffecter(objets: &BTreeMap<(&'static str, String), Lu>, unites: &mut [TypeUnite], erreurs: &mut Erreurs) {
+fn reaffecter(objets: &Objets, unites: &mut [TypeUnite], erreurs: &mut Erreurs) {
     for ((_, id), lu) in objets {
         let Objet::Unite(u) = &lu.objet else { continue };
-        let (Some(x), Ok(k)) = (&u.reaffectation, unites.binary_search_by(|t| t.id.as_str().cmp(id))) else {
+        let (Some(x), Some(k)) = (&u.reaffectation, numero(unites, |x| &x.id, id)) else {
             continue;
         };
-        match unites.binary_search_by(|t| t.id.as_str().cmp(x)) {
-            Ok(i) if i != k && unites[i].vehicule.is_none() => unites[k].reaffectation = Some(IdUnite(i as u16)),
-            Ok(_) => erreurs.ajouter(&lu.chemin, format!("reaffectation « {x} » : un fantassin, autre que soi")),
-            Err(_) => erreurs.ajouter(&lu.chemin, format!("reaffectation : aucune unité « {x} »")),
+        match numero(unites, |x| &x.id, x) {
+            Some(i) if i != k && unites[i].vehicule.is_none() => unites[k].reaffectation = Some(IdUnite(i as u16)),
+            Some(_) => erreurs.ajouter(&lu.chemin, format!("reaffectation « {x} » : un fantassin, autre que soi")),
+            None => erreurs.ajouter(&lu.chemin, format!("reaffectation : aucune unité « {x} »")),
         }
     }
 }
@@ -407,11 +417,7 @@ fn a_bord(nom: Option<&str>, noms: &[&str], champ: &str, chemin: &Path, erreurs:
 }
 
 /// Trains, dans l'ordre de leurs identifiants : une gare en a un au plus.
-fn compiler_trains(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    racine: &Path,
-    erreurs: &mut Erreurs,
-) -> Vec<TypeTrain> {
+fn compiler_trains(objets: &Objets, racine: &Path, erreurs: &mut Erreurs) -> Vec<TypeTrain> {
     let un = |((_, id), lu): (&(&'static str, String), &Lu)| match &lu.objet {
         Objet::Train(t) => Some(t.compiler(id)),
         _ => None,
@@ -428,7 +434,10 @@ fn compiler_trains(
 /// l'accepte : sinon, c'est un défaut du serveur.
 fn assembler(contenu: Contenu, affichage: aff::Contenu, racine: &Path) -> Result<Catalogue, Erreurs> {
     match (beta1_common::catalogue::Catalogue::new(contenu), Affichage::new(affichage)) {
-        (Ok(d), Ok(affichage)) => Ok(Catalogue { donnees: d, affichage }),
+        (Ok(donnees), Ok(affichage)) => {
+            let numerotation = Arc::new(Numerotation::de(&donnees));
+            Ok(Catalogue { donnees, affichage, numerotation })
+        }
         (d, a) => {
             let mut erreurs = Erreurs::default();
             for (refus, quoi) in [(d.is_err(), "catalogue"), (a.is_err(), "affichage")] {
@@ -442,13 +451,9 @@ fn assembler(contenu: Contenu, affichage: aff::Contenu, racine: &Path) -> Result
     }
 }
 
-/// Modèles de formation (D-01), triés par identifiant : membres et subordonnées résolus ;
+/// Modèles de formation (D-01), dans l'ordre de leurs numéros : membres et subordonnées résolus ;
 /// subordonnées d'un échelon plus petit, effectif borné ([`MAX_EFFECTIF_FORMATION`]).
-fn compiler_formations(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    unites: &[TypeUnite],
-    erreurs: &mut Erreurs,
-) -> Vec<TypeFormation> {
+fn compiler_formations(objets: &Objets, unites: &[TypeUnite], erreurs: &mut Erreurs) -> Vec<TypeFormation> {
     let lus: Vec<(&String, &objets::Formation, &Path)> = objets
         .iter()
         .filter_map(|((_, id), lu)| match &lu.objet {
@@ -467,22 +472,22 @@ fn compiler_formations(
     for (id, f, chemin) in &lus {
         let mut membres = Vec::with_capacity(f.membres.len());
         for m in &f.membres {
-            match unites.binary_search_by(|u| u.id.as_str().cmp(m)) {
-                Ok(i) => membres.push(IdUnite(i as u16)),
-                Err(_) => erreurs.ajouter(chemin, format!("membres : aucune unité « {m} »")),
+            match numero(unites, |x| &x.id, m) {
+                Some(i) => membres.push(IdUnite(i as u16)),
+                None => erreurs.ajouter(chemin, format!("membres : aucune unité « {m} »")),
             }
         }
         let mut elements = Vec::with_capacity(f.subordonnees.len());
         for (k, x) in f.subordonnees.iter().enumerate() {
-            match lus.binary_search_by(|(i, ..)| i.as_str().cmp(&x.formation)) {
-                Ok(i) if echelon(lus[i].1.echelon) < echelon(f.echelon) => {
+            match lus.iter().position(|(id, ..)| **id == x.formation) {
+                Some(i) if echelon(lus[i].1.echelon) < echelon(f.echelon) => {
                     elements.push(ElementFormation { modele: IdFormation(i as u16), nombre: x.nombre })
                 }
-                Ok(_) => erreurs.ajouter(
+                Some(_) => erreurs.ajouter(
                     chemin,
                     format!("subordonnees[{k}] : « {} » n'est pas d'un échelon plus petit", x.formation),
                 ),
-                Err(_) => erreurs.ajouter(chemin, format!("subordonnees[{k}] : aucune formation « {} »", x.formation)),
+                None => erreurs.ajouter(chemin, format!("subordonnees[{k}] : aucune formation « {} »", x.formation)),
             }
         }
         formations.push(TypeFormation {
@@ -542,12 +547,8 @@ fn verifier_instructions(
     }
 }
 
-/// Ressources, par identifiant croissant.
-fn compiler_ressources(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    racine: &Path,
-    erreurs: &mut Erreurs,
-) -> Vec<TypeRessource> {
+/// Ressources, dans l'ordre de leurs numéros.
+fn compiler_ressources(objets: &Objets, racine: &Path, erreurs: &mut Erreurs) -> Vec<TypeRessource> {
     let mut ressources: Vec<TypeRessource> = Vec::new();
     for ((_, id), lu) in objets {
         let Objet::Ressource(x) = &lu.objet else { continue };
@@ -569,8 +570,8 @@ fn compiler_ressources(
     ressources
 }
 
-/// Commandements : les identifiants sont triés, donc leurs indices aussi.
-fn compiler_commandements(objets: &BTreeMap<(&'static str, String), Lu>, erreurs: &mut Erreurs) -> Vec<Commandement> {
+/// Commandements, dans l'ordre de leurs numéros.
+fn compiler_commandements(objets: &Objets, erreurs: &mut Erreurs) -> Vec<Commandement> {
     let lus: Vec<(&String, &Lu, &objets::Commandement)> = objets
         .iter()
         .filter_map(|((_, id), lu)| if let Objet::Commandement(c) = &lu.objet { Some((id, lu, c)) } else { None })
@@ -592,7 +593,7 @@ fn compiler_commandements(objets: &BTreeMap<(&'static str, String), Lu>, erreurs
     lus.iter().zip(parents).map(faire).collect()
 }
 
-/// Commandement par identifiant, parmi `ids`, triés ; une erreur sur le fichier s'il manque.
+/// Commandement par identifiant, parmi `ids`, dans l'ordre de leurs numéros ; une erreur sur le fichier s'il manque.
 fn commandement(
     ids: &[&String],
     nom: Option<&String>,
@@ -601,19 +602,15 @@ fn commandement(
     erreurs: &mut Erreurs,
 ) -> Option<IdCommandement> {
     let nom = nom?;
-    let trouve = ids.binary_search(&nom).ok();
+    let trouve = ids.iter().position(|x| *x == nom);
     if trouve.is_none() {
         erreurs.ajouter(chemin, format!("{champ} : aucun commandement « {nom} »"));
     }
     trouve.map(|i| IdCommandement(i as u16))
 }
 
-/// Régiments : les identifiants sont triés, donc leurs indices aussi.
-fn compiler_regiments(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    commandements: &[Commandement],
-    erreurs: &mut Erreurs,
-) -> Vec<Regiment> {
+/// Régiments, dans l'ordre de leurs numéros.
+fn compiler_regiments(objets: &Objets, commandements: &[Commandement], erreurs: &mut Erreurs) -> Vec<Regiment> {
     let ids: Vec<&String> = commandements.iter().map(|c| &c.id).collect();
     let mut v = Vec::new();
     for ((_, id), lu) in objets {
@@ -624,13 +621,14 @@ fn compiler_regiments(
     v
 }
 
-/// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages, les monuments, le mobilier et les
-/// civils, de l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée, bâtiments,
-/// santé, feu, gravats, cratères, cours d'eau, épaves, marche, colons, océans, fleuves) ; et les arbres, que le jeu ne
-/// nomme pas.
-fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
+/// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages, les monuments, le mobilier, les
+/// civils et les tutoriels, de l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles
+/// (marée, bâtiments, santé, feu, gravats, cratères, cours d'eau, épaves, marche, colons, océans, fleuves) ; et les
+/// arbres, que le jeu ne nomme pas.
+fn verifier_textes(objets: &Objets, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
-        let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "monument" | "mobilier" | "civils");
+        let affichage =
+            matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "monument" | "mobilier" | "civils" | "tutoriel");
         let regle = matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "emballages");
         let regle = regle
             || matches!(
@@ -657,9 +655,9 @@ fn types_unites(
 ) -> Vec<IdUnite> {
     let mut ids = Vec::with_capacity(noms.len());
     for nom in noms {
-        match unites.binary_search_by(|u| u.id.as_str().cmp(nom)) {
-            Ok(k) => ids.push(IdUnite(k as u16)),
-            Err(_) => erreurs.ajouter(chemin, format!("{champ} « {nom} » : aucune unité de ce nom")),
+        match numero(unites, |x| &x.id, nom) {
+            Some(k) => ids.push(IdUnite(k as u16)),
+            None => erreurs.ajouter(chemin, format!("{champ} « {nom} » : aucune unité de ce nom")),
         }
     }
     ids.sort_unstable();
@@ -675,7 +673,7 @@ fn id_regiment(
     chemin: &Path,
     erreurs: &mut Erreurs,
 ) -> Option<IdRegiment> {
-    let trouve = regiments.binary_search_by(|x| x.id.as_str().cmp(nom)).ok();
+    let trouve = numero(regiments, |x| &x.id, nom);
     if trouve.is_none() {
         erreurs.ajouter(chemin, format!("{champ} : aucun régiment « {nom} »"));
     }
@@ -690,9 +688,9 @@ fn id_ressource(
     chemin: &Path,
     erreurs: &mut Erreurs,
 ) -> Option<IdRessource> {
-    match ressources.binary_search_by(|x| x.id.as_str().cmp(nom)) {
-        Ok(i) => Some(IdRessource(i as u16)),
-        Err(_) => {
+    match numero(ressources, |x| &x.id, nom) {
+        Some(i) => Some(IdRessource(i as u16)),
+        None => {
             erreurs.ajouter(chemin, format!("{champ} « {nom} » : aucune ressource de ce nom"));
             None
         }
@@ -701,7 +699,7 @@ fn id_ressource(
 
 /// Règles de santé : un objet `sante` au plus ; sans lui, la santé n'est pas simulée.
 fn compiler_sante(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     ressources: &[TypeRessource],
     racine: &Path,
     erreurs: &mut Erreurs,
@@ -771,7 +769,7 @@ fn compiler_sante(
 /// Unités, soldats et véhicules : elles renvoient aux ressources, aux itinéraires et aux armes ; leur poste à
 /// l'arrière se résout une fois toutes compilées.
 fn compiler_unites(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     (ressources, itineraires, armes): (&[TypeRessource], &[ClasseItineraire], &[TypeArme]),
     racine: &Path,
     erreurs: &mut Erreurs,
@@ -804,8 +802,8 @@ fn compiler_unites(
             if matches!(vehicule, Some(None)) {
                 continue;
             }
-            match itineraires.binary_search_by(|c| c.id.as_str().cmp(&u.itineraire)) {
-                Ok(i) => unites.push(TypeUnite {
+            match numero(itineraires, |x| &x.id, &u.itineraire) {
+                Some(i) => unites.push(TypeUnite {
                     id: id.clone(),
                     itineraire: IdItineraire(i as u8),
                     vitesse_marche: u.vitesse_marche as f32,
@@ -831,7 +829,7 @@ fn compiler_unites(
                     abri: u.abri.unwrap_or_default().compiler(),
                     vehicule: vehicule.flatten(),
                 }),
-                Err(_) => {
+                None => {
                     erreurs.ajouter(&lu.chemin, format!("itineraire « {} » : aucune classe de ce nom", u.itineraire))
                 }
             }
@@ -845,7 +843,7 @@ fn compiler_unites(
 
 /// Le plein de chaque soldat (munitions et provisions) tient dans son inventaire (D-05).
 fn verifier_inventaires(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     unites: &[TypeUnite],
     (ressources, armes): (&[TypeRessource], &[TypeArme]),
     manges: (Option<&ReglesSante>, Option<&ReglesColons>),
@@ -870,7 +868,7 @@ fn verifier_inventaires(
 
 /// Emballages (D-05) : un objet `emballages` au plus ; sans lui, rien ne s'emballe.
 fn compiler_emballages(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     ressources: &[TypeRessource],
     racine: &Path,
     erreurs: &mut Erreurs,
@@ -896,11 +894,7 @@ fn compiler_emballages(
 }
 
 /// Styles régionaux (B-02) : `defaut` obligatoire, chaque département dans un seul style.
-fn compiler_styles(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    racine: &Path,
-    erreurs: &mut Erreurs,
-) -> aff::Contenu {
+fn compiler_styles(objets: &Objets, racine: &Path, erreurs: &mut Erreurs) -> aff::Contenu {
     let mut styles = Vec::new();
     let mut vus: BTreeMap<&str, &str> = BTreeMap::new();
     for ((_, id), lu) in objets {
@@ -974,11 +968,12 @@ fn compiler_styles(
         saisons: apparence::saisons(objets, erreurs),
         signes: apparence::signes(objets),
         monuments: apparence::monuments(objets, erreurs),
+        tutoriels: apparence::tutoriels(objets, erreurs),
     }
 }
 
 /// Places visibles à bord des unités et des navires (E-01), triées par (genre, identifiant), comme les modèles.
-fn compiler_sieges(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<aff::sieges::Sieges> {
+fn compiler_sieges(objets: &Objets) -> Vec<aff::sieges::Sieges> {
     let mut v = Vec::new();
     for ((_, id), lu) in objets {
         let (genre, sieges) = match &lu.objet {
@@ -998,7 +993,7 @@ fn compiler_sieges(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<aff::si
 /// Grands ouvrages (C-09), dans l'ordre des identifiants, et les charges limites qu'ils donnent
 /// (B-03), par pont croissant ; un pont n'est que dans un ouvrage.
 fn compiler_grands_ouvrages(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     erreurs: &mut Erreurs,
 ) -> (Vec<aff::grands_ouvrages::GrandOuvrage>, Vec<ChargePont>) {
     let mut deja: BTreeMap<u64, &String> = BTreeMap::new();
@@ -1019,10 +1014,7 @@ fn compiler_grands_ouvrages(
 
 /// Mobilier et signalisation des rues (G-06, C-09), dans l'ordre des identifiants ; un signal n'a qu'un
 /// élément.
-fn compiler_mobilier(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    erreurs: &mut Erreurs,
-) -> Vec<aff::mobilier::Element> {
+fn compiler_mobilier(objets: &Objets, erreurs: &mut Erreurs) -> Vec<aff::mobilier::Element> {
     let mut signaux: BTreeMap<u8, &String> = BTreeMap::new();
     let mut elements = Vec::new();
     for ((_, id), lu) in objets {
@@ -1043,10 +1035,7 @@ fn compiler_mobilier(
 }
 
 /// Identité des civils (A-15) : un objet au plus.
-fn compiler_civils(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    erreurs: &mut Erreurs,
-) -> Option<aff::civils::Civils> {
+fn compiler_civils(objets: &Objets, erreurs: &mut Erreurs) -> Option<aff::civils::Civils> {
     let mut civils = None;
     for lu in objets.values() {
         let Objet::Civils(c) = &lu.objet else { continue };
@@ -1080,7 +1069,7 @@ fn parcourir(racine: &Path, dossier: &Path, sortie: &mut Vec<PathBuf>, erreurs: 
         let ext = chemin.extension().and_then(|e| e.to_str()).unwrap_or("");
         let dans_locales = relatif.starts_with(Path::new(LOCALES).join(LANGUE));
         match ext {
-            _ if [manifeste::FICHIER, FICHIER_ASSETS].iter().any(|f| relatif == Path::new(f)) => {}
+            _ if [manifeste::FICHIER, FICHIER_ASSETS, numeros::FICHIER].iter().any(|f| relatif == Path::new(f)) => {}
             "md" => {}
             "ftl" if dans_locales => sortie.push(relatif),
             "toml" if !relatif.starts_with(LOCALES) => sortie.push(relatif),
@@ -1210,10 +1199,7 @@ fn gabarit(g: objets::GabaritAvion) -> Gabarit {
 
 /// Surcharges de marée (A-11), dans l'ordre des identifiants : une tile surchargée une seule
 /// fois, jamais source d'elle-même.
-fn compiler_surcharges_marees(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    erreurs: &mut Erreurs,
-) -> Vec<SurchargeMaree> {
+fn compiler_surcharges_marees(objets: &Objets, erreurs: &mut Erreurs) -> Vec<SurchargeMaree> {
     let mut deja: BTreeMap<TileId, String> = BTreeMap::new();
     let mut sortie = Vec::new();
     for ((_, id), lu) in objets {
@@ -1237,7 +1223,7 @@ fn compiler_surcharges_marees(
 }
 
 /// Fleuves ouverts aux navires (G-01), dans l'ordre des identifiants.
-fn compiler_fleuves(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Fleuve> {
+fn compiler_fleuves(objets: &Objets) -> Vec<Fleuve> {
     let fleuve = |((_, id), lu): (&(&'static str, String), &Lu)| {
         let Objet::Fleuve(f) = &lu.objet else { return None };
         Some(Fleuve { id: id.clone(), profondeur: f.centimetres(), tiles: tiles_de(&f.tiles) })

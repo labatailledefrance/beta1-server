@@ -156,7 +156,7 @@ fn armer_frapper_sur_un_vote_et_rentrer_apponter() {
     assert!(rafale(&mut a).4.0.is_none(), "le spot est rendu");
     jusqu_a(&mut a, 2000, "missile tiré", |a| !a.world().resource::<Nucleaires>().0.is_empty());
     let x = a.world().resource::<Nucleaires>().0[0];
-    assert_eq!((x.kt, x.hauteur), (300.0, 1500.0));
+    assert_eq!((x.kt, x.hauteur), (1.0, 220.0));
     assert!(x.pos.distance(cible) <= 50.0, "à la précision du missile");
     // Puis il rentre au porte-avions et s'y pose.
     jusqu_a(&mut a, 400, "retour", |a| matches!(rafale(a).3, OrdreVol::Apponter { .. }));
@@ -219,7 +219,7 @@ fn tir_de_m51_par_le_ctm() {
     let premiere = tick + 1 + (25 * 60 * 20) as u64;
     assert!((premiere..premiere + 3).contains(&x[0].tick), "{} au lieu de {premiere}", x[0].tick);
     assert!(x.windows(2).all(|w| w[1].tick == w[0].tick + 40));
-    assert!(x.iter().zip(&cibles).all(|(e, c)| e.pos == c.normalized() && e.kt == 100.0 && e.hauteur == 1000.0));
+    assert!(x.iter().zip(&cibles).all(|(e, c)| e.pos == c.normalized() && e.kt == 1.0 && e.hauteur == 220.0));
     // Ses groupes ont pris leur gazole au dépôt du CTM.
     let gazole = a.world().resource::<Catalogue>().id_ressource("gazole-routier").unwrap();
     let mut q = a.world_mut().query::<&Depot>();

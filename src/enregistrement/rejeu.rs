@@ -23,6 +23,7 @@ use crate::app::{self, Phase, Tick};
 use crate::commandement::{Decomposition, OrdreRecu, OrdresDuDepart};
 use crate::determinisme::{Hachage, StateHash, hacher};
 use crate::dissuasion::{Connectes, RequeteRecue, RequetesLues};
+use crate::logistique::AjustementStock;
 use crate::meteo::{self, Horloge};
 use crate::sauvegarde::{self, Entete, reprise::Reprise};
 use crate::unites::ReceptionOrdres;
@@ -65,7 +66,7 @@ pub struct Ecart {
 /// Ce que donne un rejeu.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Bilan {
-    /// Ordres, demandes et voix rejoués.
+    /// Ordres, demandes, voix et ajustements de stock rejoués.
     pub ordres: usize,
     /// Repères retrouvés.
     pub reperes: usize,
@@ -139,6 +140,7 @@ fn rejouer(
     mut ordres: MessageWriter<OrdreRecu>,
     mut requetes: MessageWriter<RequeteRecue>,
     mut connectes: MessageWriter<Connectes>,
+    mut ajustements: MessageWriter<AjustementStock>,
 ) {
     let voulu = |b: &Bloc| matches!(b, Bloc::Entrees { tick: t, .. } if *t == tick.0);
     while let Some(Bloc::Entrees { liste, .. }) = rejeu.retirer(voulu) {
@@ -158,6 +160,10 @@ fn rejouer(
                 Entree::Meteo(p) => {
                     // La prévision précédente est ingérée depuis longtemps : la file a de la place.
                     let _ = rejeu.meteo.try_send(p);
+                }
+                Entree::Ajustement(a) => {
+                    rejeu.bilan.ordres += 1;
+                    ajustements.write(a);
                 }
             }
         }

@@ -18,6 +18,7 @@
 //! - [`sante`] : jauges, moral, usure, blessures, hôpitaux, maladies, expérience (A-16 à A-18) ;
 //! - [`commandement`] : organigramme des formations, décomposition des ordres par le chef (D-01) ;
 //! - [`securite`] : zones reprises, achevées et gardées par les formations qui les sécurisent (G-06) ;
+//! - [`existants`] : les unités qui existent, pour qui tient une liste de ceux qu'il porte ;
 //! - [`unites`] : unités amies, ordres (états désirés) et boucle de réconciliation (D-02) ;
 //! - [`calculs`] : ouvriers des tâches de fond à tick fixé, file par ancienneté (A-12, H-02) ;
 //! - [`paquets`] : boucles en parallèle sur les threads du tick, par paquets de poids égal ;
@@ -27,6 +28,7 @@
 //! - [`identite`] : adresse d'un joueur derrière le proxy de confiance, votant (H-02, H-04) ;
 //! - [`priorite`] : les threads des joueurs en retrait de la simulation (H-05) ;
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client ;
+//! - [`admin`] : panneau d'administration, une page web que seule la machine du serveur atteint ;
 //! - [`telemetrie`] : journal et métriques en OpenTelemetry, éteinte par défaut (H-08) ;
 //! - [`releve`] : ce que contient le monde, compté pour la télémétrie, en lecture seule (H-08) ;
 //! - [`suivi`] : ce que fait une entité choisie, écrit au journal, en lecture seule (H-08).
@@ -42,6 +44,7 @@ macro_rules! mesure {
 }
 
 pub mod actions;
+pub mod admin;
 pub mod aeronefs;
 pub mod alertes;
 pub mod app;
@@ -63,6 +66,7 @@ pub mod emplois;
 pub mod energie;
 pub mod enregistrement;
 pub mod etat;
+pub mod existants;
 pub mod explosions;
 pub mod frappes;
 pub mod fret;

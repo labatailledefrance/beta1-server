@@ -624,6 +624,48 @@ fn groupe_de_brest_sans_armes_submerge() {
     panic!("groupe encore là après 120 s ({premier:?}, {chasse_max} en chasse)");
 }
 
+/// Poursuivi, un soldat en route court, plus vite que le plus rapide des zombies ; hors de danger, il marche.
+#[test]
+fn poursuivi_un_soldat_distance_les_zombies() {
+    let mut a = monde_en_plaine(&plaine(), 1, None);
+    app::avancer_de(&mut a, 40);
+    desarmer(&mut a);
+    for (u, m, _) in unites(&mut a) {
+        donner(&mut a, u.numero, Ordre::Rejoindre { but: m.pos.offset([0.0, 300.0]) });
+    }
+    app::avancer_de(&mut a, DELAI_CHEMIN + 20);
+    // Du plus rapide : chacun court à son tour, quand le zombie arrive à sa hauteur.
+    let allure = |a: &mut App| unites(a).iter().map(|u| u.1.vitesse[0].hypot(u.1.vitesse[1])).fold(0.0, f32::max);
+    assert!((allure(&mut a) - 1.4).abs() < 0.1, "au calme, il marche : {}", allure(&mut a));
+    // Le plus rapide des zombies (son identifiant le dit), derrière eux et tourné vers eux.
+    let dernier = unites(&mut a).iter().map(|u| u.1.pos).min_by(|p, q| p.local[1].total_cmp(&q.local[1])).unwrap();
+    poser_zombie_en(&mut a, 1023, dernier.offset([0.0, -8.0]), std::f32::consts::FRAC_PI_2);
+    let ecart = |a: &mut App| {
+        let z = position_zombie(a, 1023);
+        unites(a).iter().map(|u| u.1.pos.distance(z)).fold(f32::MAX, f32::min)
+    };
+    app::avancer_de(&mut a, 40);
+    assert_eq!(zombie(&mut a, 1023).unwrap().etat, beta1_server::zombies::Etat::Chasse);
+    let avant = ecart(&mut a);
+    assert!(allure(&mut a) > 4.0, "il court : {}", allure(&mut a));
+    app::avancer_de(&mut a, 200);
+    assert!(ecart(&mut a) > avant + 5.0, "en 10 s, de {avant} m à {} m", ecart(&mut a));
+    sans_zombies(&mut a);
+    app::avancer_de(&mut a, 40);
+    assert!((allure(&mut a) - 1.4).abs() < 0.1, "hors de danger, il marche : {}", allure(&mut a));
+}
+
+/// Dans le contenu du jeu, qui court à pied court plus vite que tout zombie.
+#[test]
+fn a_pied_on_court_plus_vite_que_les_zombies() {
+    let c = commun::base();
+    let zombie = c.zombies().iter().map(|z| z.vitesse_course * (1.0 + z.ecart_vitesse)).fold(0.0, f32::max);
+    let coureurs = c.unites().iter().filter(|t| t.vehicule.is_none() && t.vitesse_course > t.vitesse_marche);
+    for t in coureurs {
+        assert!(t.vitesse_course > zombie, "{} : {} m/s, un zombie {zombie}", t.id, t.vitesse_course);
+    }
+}
+
 /// Pose un zombie dans la tile `T`, à `local`, de cap `cap`.
 fn poser_zombie(a: &mut App, id: u32, local: [f32; 2], cap: f32) {
     poser_zombie_en(a, id, Pos { tile: T, local }, cap);

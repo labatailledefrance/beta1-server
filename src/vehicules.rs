@@ -46,6 +46,7 @@ use crate::aeronefs::{Debarque, DemandeEmbarquement, Embarque, PORTEE_EMBARQUEME
 use crate::app::{DT, Phase, Tick};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::etat::Inscrire;
+use crate::existants::Existants;
 use crate::explosions::{Eclair, Souffles, perte};
 use crate::incendies::{Incendies, Propagation, objets};
 use crate::logistique::{Demande, Demandeur, Livraison, Service};
@@ -268,7 +269,7 @@ impl Plugin for VehiculesPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (embarquer, debarquer, demander_plein, atelier::demander_pieces)
+                (rayer_disparus, embarquer, debarquer, demander_plein, atelier::demander_pieces)
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(PleinsVehicules)
@@ -276,6 +277,15 @@ impl Plugin for VehiculesPlugin {
                     .before(Service),
             )
             .add_systems(FixedUpdate, (recevoir_plein, atelier::reparer).in_set(Phase::Logistique).after(Service));
+    }
+}
+
+/// Une mort ou un rapatriement à bord libère la place.
+fn rayer_disparus(existants: Existants, mut vehicules: Query<&mut Passagers>) {
+    let Some(existe) = existants.releve() else { return };
+    for mut p in vehicules.iter_mut().filter(|p| p.liste.iter().any(|n| !existe.contains(n))) {
+        p.liste.retain(|n| existe.contains(n));
+        p.sortants.retain(|n| existe.contains(n));
     }
 }
 

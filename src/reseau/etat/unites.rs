@@ -39,6 +39,7 @@ use crate::navigation::RouteMer;
 use crate::navires::traversee::Traversee;
 use crate::navires::{Navire, OrdreNavire, but_de_route};
 use crate::sante::Sante;
+use crate::unites::combat::part;
 use crate::unites::{
     Attelages, Binomes, Etape, EtapeCorps, Feu, Intention, Mobile, Mordue, Motorises, Ordre, SansConducteur, Trajet,
     Unite,
@@ -372,8 +373,7 @@ fn tir(catalogue: &Catalogue, tick: u64, u: &Unite, feu: Option<&Feu>) -> (bool,
     let mut munitions = [None; ARMES_VUES];
     if let (Some(f), Some(ty)) = (feu, ty) {
         for ((m, d), a) in munitions.iter_mut().zip(&ty.armes).zip(&f.armes) {
-            let part = if d.total() > 0 { a.restant() as f32 / d.total() as f32 } else { 0.0 };
-            *m = Some((part * 255.0).round().clamp(0.0, 255.0) as u8);
+            *m = Some(part(u64::from(a.restant()), d.total()));
         }
     }
     let tourelle = feu

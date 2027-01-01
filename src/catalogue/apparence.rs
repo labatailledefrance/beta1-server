@@ -1,5 +1,5 @@
 //! Ce que l'affichage reprend des objets du catalogue (E-02) : leurs bruits, leurs signes sur la carte, les saisons des
-//! arbres, les monuments. Hors du hash d'état : changer un son ne remet pas le monde à zéro.
+//! arbres, les monuments, les tutoriels. Hors du hash d'état : changer un son ne remet pas le monde à zéro.
 
 use std::collections::BTreeMap;
 
@@ -8,9 +8,10 @@ use beta1_common::affichage::bruits::{Bruit, Occasion};
 use beta1_common::affichage::monuments::Monument;
 use beta1_common::affichage::saisons::Saison;
 use beta1_common::affichage::signes::{Signe, SigneDeType};
+use beta1_common::affichage::tutoriels::{Image, Tutoriel};
 
 use super::objets::Objet;
-use super::{Erreurs, Lu};
+use super::{Erreurs, Objets};
 
 /// Les sons que cite un objet, et quand on les entend.
 pub(super) fn sons(objet: &Objet) -> Vec<(Occasion, &String)> {
@@ -25,7 +26,7 @@ pub(super) fn sons(objet: &Objet) -> Vec<(Occasion, &String)> {
 }
 
 /// Bruits des objets, triés par (occasion, identifiant).
-pub(super) fn bruits(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Bruit> {
+pub(super) fn bruits(objets: &Objets) -> Vec<Bruit> {
     let mut v: Vec<Bruit> = objets
         .iter()
         .flat_map(|((_, id), lu)| {
@@ -37,7 +38,7 @@ pub(super) fn bruits(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Bruit
 }
 
 /// Signes particuliers de la carte, triés par (genre, identifiant).
-pub(super) fn signes(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<SigneDeType> {
+pub(super) fn signes(objets: &Objets) -> Vec<SigneDeType> {
     let mut v = Vec::new();
     for ((_, id), lu) in objets {
         let (genre, signe) = match &lu.objet {
@@ -52,7 +53,7 @@ pub(super) fn signes(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Signe
 }
 
 /// Saisons des arbres à feuilles caduques, triées par arbre ; un arbre n'est que dans une essence.
-pub(super) fn saisons(objets: &BTreeMap<(&'static str, String), Lu>, erreurs: &mut Erreurs) -> Vec<Saison> {
+pub(super) fn saisons(objets: &Objets, erreurs: &mut Erreurs) -> Vec<Saison> {
     let mut v: Vec<Saison> = Vec::new();
     for lu in objets.values() {
         let Objet::Essence(e) = &lu.objet else { continue };
@@ -69,7 +70,7 @@ pub(super) fn saisons(objets: &BTreeMap<(&'static str, String), Lu>, erreurs: &m
 }
 
 /// Monuments (B-02), dans l'ordre des identifiants ; un bâtiment n'est que dans un monument.
-pub(super) fn monuments(objets: &BTreeMap<(&'static str, String), Lu>, erreurs: &mut Erreurs) -> Vec<Monument> {
+pub(super) fn monuments(objets: &Objets, erreurs: &mut Erreurs) -> Vec<Monument> {
     let mut deja: BTreeMap<u64, &String> = BTreeMap::new();
     let mut v = Vec::new();
     for ((_, id), lu) in objets {
@@ -82,4 +83,42 @@ pub(super) fn monuments(objets: &BTreeMap<(&'static str, String), Lu>, erreurs: 
         v.push(m.compiler(id));
     }
     v
+}
+
+/// Tutoriels, dans l'ordre des identifiants : leur scénario existe, leur place dans le menu est libre, et le catalogue a
+/// chaque objet qu'ils montrent.
+pub(super) fn tutoriels(objets: &Objets, erreurs: &mut Erreurs) -> Vec<Tutoriel> {
+    let mut places: BTreeMap<(&String, u16), &String> = BTreeMap::new();
+    let mut v = Vec::new();
+    for ((_, id), lu) in objets {
+        let Objet::Tutoriel(t) = &lu.objet else { continue };
+        if objets.get(&("scenario", t.scenario.clone())).is_none() {
+            erreurs.ajouter(&lu.chemin, format!("scenario : aucun scénario « {} »", t.scenario));
+        }
+        if let Some(autre) = places.insert((&t.scenario, t.ordre), id) {
+            erreurs.ajouter(&lu.chemin, format!("ordre {} déjà pris par « {autre} »", t.ordre));
+        }
+        let compile = t.compiler(id);
+        for (k, acteur) in compile.etapes.iter().enumerate().flat_map(|(k, e)| e.acteurs.iter().map(move |a| (k, a))) {
+            let Image::Modele { genre, id } = &acteur.image else { continue };
+            let genre = nom_du_genre(*genre);
+            if objets.get(&(genre, id.clone())).is_none() {
+                erreurs.ajouter(&lu.chemin, format!("etapes[{}] : aucun objet « {genre}/{id} »", k + 1));
+            }
+        }
+        v.push(compile);
+    }
+    v
+}
+
+/// Nom du genre d'un objet qui a un modèle.
+fn nom_du_genre(genre: GenreModele) -> &'static str {
+    match genre {
+        GenreModele::Unite => "unite",
+        GenreModele::Aeronef => "aeronef",
+        GenreModele::Construction => "construction",
+        GenreModele::Navire => "navire",
+        GenreModele::Ressource => "ressource",
+        GenreModele::Arme => "arme",
+    }
 }

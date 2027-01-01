@@ -1,0 +1,90 @@
+#:schema ../../../schema/objet.schema.json
+# Reprendre une commune : la sécuriser, tenir la mairie, brûler les corps.
+
+[tutoriel]
+scenario = "officiel"
+chapitre = "Combattre"
+ordre = 220
+titre = "Reprendre une commune"
+
+[[tutoriel.etapes]]
+texte = "{touche:securiser} puis un clic dans une commune : la formation y cherche les zombies jusqu'au dernier, puis la garde."
+fond = "carte"
+duree = 7
+acteurs = [
+  { image = "forme/cadre", couleur = "papier", taille = 46, hauteur = 62, x = 64, y = 42, opacite = 0, cles = [{ t = 1.8 }, { t = 2.1, opacite = 1 }] },
+  { image = "forme/carre", couleur = "zombie", taille = 46, hauteur = 62, x = 64, y = 42, opacite = 0.35, cles = [{ t = 3.4 }, { t = 6, opacite = 0 }] },
+  { image = "dessin/zombie", taille = 5.5, x = 54, y = 26, cles = [{ t = 3.4 }, { t = 3.8, opacite = 0 }] },
+  { image = "dessin/zombie", taille = 5.5, x = 76, y = 34, cles = [{ t = 4.4 }, { t = 4.8, opacite = 0 }] },
+  { image = "dessin/zombie", taille = 5.5, x = 62, y = 58, cles = [{ t = 5.4 }, { t = 5.8, opacite = 0 }] },
+  { image = "symbole/infanterie", couleur = "ami", taille = 7, x = 18, y = 46, cles = [{ t = 2 }, { t = 3.4, x = 46, y = 30 }, { t = 4.4, x = 67, y = 34 }, { t = 5.4, x = 55, y = 54 }, { t = 6.2, x = 64, y = 42 }] },
+]
+curseur = [{ t = 0, x = 30, y = 70 }, { t = 1.8, x = 65, y = 46, geste = "clic" }]
+touches = [{ touche = "securiser", debut = 0.5, fin = 1 }]
+
+[[tutoriel.etapes]]
+texte = "Plus aucun zombie près de la mairie ? Elle est reprise et sert de dépôt."
+fond = "ville"
+duree = 6
+acteurs = [
+  { nom = "m", image = "dessin/mairie", taille = 20, x = 50, y = 34 },
+  { image = "forme/cercle", couleur = "ami", taille = 62, hauteur = 78, x = 50, y = 44, opacite = 0.6 },
+  { image = "dessin/zombie", taille = 6, x = 70, y = 52, miroir = true, cles = [{ t = 1.6 }, { t = 2, rotation = -90, y = 58 }, { t = 2.8 }, { t = 3.2, opacite = 0 }] },
+  { image = "dessin/soldat", taille = 6, x = 28, y = 54, copies = [[-7, 5]] },
+  { image = "dessin/caisse", taille = 6, x = 66, y = 48, opacite = 0, copies = [[7, 2], [3, -11]], cles = [{ t = 3.6 }, { t = 4, opacite = 1 }] },
+]
+traits = [{ de = [33, 54], a = [67, 50], couleur = "jaune", debut = 1.3, trace = 1.5, fin = 1.7 }]
+bulles = [{ sur = "m", texte = "Mairie reprise", debut = 3.2 }]
+
+[[tutoriel.etapes]]
+texte = "Les corps rendent malade et bloquent les chantiers. {touche:decontaminer} puis un clic : vos hommes les mettent en tas."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "dessin/corps", taille = 9, x = 30, y = 30, cles = [{ t = 2.6 }, { t = 4.4, x = 54, y = 52 }] },
+  { image = "dessin/corps", taille = 9, x = 80, y = 34, cles = [{ t = 3.4 }, { t = 5.2, x = 60, y = 52 }] },
+  { image = "dessin/corps", taille = 9, x = 57, y = 46, cles = [{ t = 7 }] },
+  { image = "dessin/soldat", taille = 6, x = 20, y = 62, cles = [{ t = 1.6 }, { t = 2.6, x = 26, y = 28 }, { t = 4.4, x = 49, y = 48 }] },
+  { image = "dessin/soldat", taille = 6, x = 28, y = 66, cles = [{ t = 1.6 }, { t = 3.4, x = 85, y = 32 }, { t = 5.2, x = 66, y = 48 }] },
+]
+curseur = [{ t = 0, x = 40, y = 76 }, { t = 1.5, x = 57, y = 56, geste = "clic" }]
+touches = [{ touche = "decontaminer", debut = 0.4, fin = 0.9 }]
+
+[[tutoriel.etapes]]
+texte = "Bâtissez un incinérateur : un seul par commune, avec du bois. Clic droit dessus avec des équipiers sanitaires."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { nom = "i", image = "construction/incinerateur", couleur = "feu", etiquette = "Incinérateur", taille = 19, x = 72, y = 40 },
+  { image = "dessin/fumee", taille = 8, x = 74, y = 18, opacite = 0, cles = [{ t = 4.6 }, { t = 5, opacite = 0.9 }, { t = 7, x = 84, y = 6, echelle = 1.6, opacite = 0 }] },
+  { image = "unite/equipier-sanitaire", couleur = "ami", etiquette = "Équipier sanitaire", taille = 13, x = 20, y = 34, cles = [{ t = 1.8 }, { t = 2.6, y = 52 }, { t = 4.6, x = 54 }] },
+  { image = "dessin/corps", taille = 9, x = 28, y = 70, cles = [{ t = 2.6 }, { t = 4.6, x = 62, y = 56 }, { t = 5, opacite = 0 }] },
+]
+curseur = [{ t = 0, x = 48, y = 80 }, { t = 1.7, x = 75, y = 44, geste = "clic-droit" }]
+
+[[tutoriel.etapes]]
+texte = "Ils y portent seuls les corps, à 5 km à la ronde. Mais la fumée attire les zombies : gardez-le."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { nom = "i", image = "construction/incinerateur", couleur = "feu", taille = 17, x = 40, y = 46 },
+  { image = "dessin/fumee", taille = 9, x = 44, y = 26, opacite = 0.9, cles = [{ t = 3.4, x = 62, y = 10, echelle = 1.8, opacite = 0 }] },
+  { image = "dessin/fumee", taille = 9, x = 44, y = 26, opacite = 0, cles = [{ t = 2.4 }, { t = 2.8, opacite = 0.9 }, { t = 6, x = 62, y = 10, echelle = 1.8, opacite = 0 }] },
+  { image = "dessin/soldat", taille = 6, x = 56, y = 48, copies = [[2, 14]] },
+  { image = "dessin/zombie", taille = 6, x = 102, y = 44, miroir = true, copies = [[6, 16]], cles = [{ t = 1 }, { t = 5, x = 78 }, { t = 5.4, rotation = -90, y = 50 }] },
+]
+traits = [{ de = [61, 48], a = [77, 46], couleur = "jaune", debut = 4.6, trace = 4.8, fin = 5 }, { de = [63, 62], a = [83, 62], couleur = "jaune", debut = 4.8, trace = 5, fin = 5.2 }]
+
+[[tutoriel.etapes]]
+texte = "Ni zombie ni corps, et la mairie à vous : la commune passe au vert."
+fond = "carte"
+duree = 6
+acteurs = [
+  { image = "forme/carre", couleur = "zombie", taille = 40, hauteur = 56, x = 50, y = 46, opacite = 0.75, cles = [{ t = 1 }, { t = 1.6, opacite = 0 }] },
+  { image = "forme/carre", couleur = "jaune", taille = 40, hauteur = 56, x = 50, y = 46, opacite = 0, cles = [{ t = 1 }, { t = 1.6, opacite = 0.75 }, { t = 3 }, { t = 3.6, opacite = 0 }] },
+  { image = "forme/carre", couleur = "vegetal", taille = 40, hauteur = 56, x = 50, y = 46, opacite = 0, cles = [{ t = 3 }, { t = 3.6, opacite = 0.8 }] },
+  { image = "dessin/mairie", taille = 12, x = 50, y = 42 },
+  { image = "dessin/zombie", taille = 5.5, x = 38, y = 32, cles = [{ t = 1 }, { t = 1.6, opacite = 0 }] },
+  { image = "dessin/corps", taille = 8, x = 61, y = 62, cles = [{ t = 3 }, { t = 3.6, opacite = 0 }] },
+  { image = "dessin/coche", taille = 8, x = 62, y = 30, opacite = 0, cles = [{ t = 3.8 }, { t = 4.2, opacite = 1 }] },
+]

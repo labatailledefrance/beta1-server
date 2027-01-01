@@ -1,0 +1,79 @@
+#:schema ../../../schema/objet.schema.json
+# Charger, décharger, navettes, ravitaillement d'un groupe.
+
+[tutoriel]
+scenario = "officiel"
+chapitre = "Ravitailler"
+ordre = 320
+titre = "Convois et navettes"
+
+[[tutoriel.etapes]]
+texte = "{touche:charger} avec un camion : choisissez un lot dans un dépôt proche. Il le garde à bord."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "dessin/caisse", etiquette = "Dépôt", taille = 9, x = 22, y = 40, copies = [[10, 4], [4, -18]] },
+  { nom = "c", image = "unite/gbc-180", couleur = "ami", taille = 17, x = 86, y = 46, cles = [{ t = 1.6 }, { t = 3.2, x = 54 }] },
+  { image = "dessin/caisse", taille = 6, x = 32, y = 44, opacite = 0, cles = [{ t = 3.2 }, { t = 3.5, opacite = 1 }, { t = 4.8, x = 52, y = 44 }, { t = 5.1, opacite = 0 }] },
+]
+touches = [{ touche = "charger", debut = 0.6, fin = 1.2 }]
+bulles = [{ sur = "c", texte = "À bord", debut = 5.1 }]
+
+[[tutoriel.etapes]]
+texte = "{touche:decharger} puis un clic : dans un dépôt, ou au sol, où un nouveau dépôt apparaît."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "unite/gbc-180", couleur = "ami", taille = 17, x = 14, y = 46, cles = [{ t = 2 }, { t = 3.8, x = 56 }] },
+  { nom = "d", image = "dessin/caisse", taille = 8, x = 76, y = 50, opacite = 0, copies = [[9, 3], [4, -13]], cles = [{ t = 4.2 }, { t = 4.6, opacite = 1 }] },
+]
+curseur = [{ t = 0, x = 44, y = 76 }, { t = 1.8, x = 77, y = 52, geste = "clic" }]
+touches = [{ touche = "decharger", debut = 0.5, fin = 1 }]
+bulles = [{ sur = "d", cote = "bas", texte = "Dépôt au sol", debut = 4.8 }]
+
+[[tutoriel.etapes]]
+texte = "Cochez Navette : le camion fait l'aller et retour sans fin entre les deux dépôts."
+fond = "herbe"
+duree = 8
+acteurs = [
+  { image = "dessin/caisse", etiquette = "Départ", taille = 9, x = 14, y = 36 },
+  { image = "dessin/caisse", etiquette = "Arrivée", taille = 9, x = 86, y = 36 },
+  { image = "unite/gbc-180", couleur = "ami", taille = 15, x = 26, y = 58, cles = [{ t = 1 }, { t = 3.6, x = 74 }, { t = 4.6 }, { t = 7.2, x = 26 }] },
+  { image = "dessin/caisse", taille = 5, x = 26, y = 45, cles = [{ t = 1 }, { t = 3.6, x = 74 }, { t = 4, opacite = 0 }, { t = 7.2, x = 26 }, { t = 7.6, opacite = 1 }] },
+]
+traits = [{ de = [24, 36], a = [76, 36], couleur = "ami", fleche = true }]
+
+[[tutoriel.etapes]]
+texte = "{touche:ravitailler} : cliquez sur un dépôt, puis sur une unité. Son groupe reste ravitaillé en permanence."
+fond = "herbe"
+duree = 8
+acteurs = [
+  { image = "dessin/caisse", etiquette = "Dépôt", taille = 9, x = 16, y = 40 },
+  { image = "dessin/soldat", taille = 6, x = 78, y = 38, copies = [[7, 6], [0, 16]] },
+  { image = "unite/gbc-180", couleur = "ami", taille = 14, x = 32, y = 62, cles = [{ t = 3.2 }, { t = 5, x = 64, y = 52 }, { t = 6 }, { t = 7.8, x = 32, y = 62 }] },
+]
+traits = [{ de = [22, 40], a = [73, 40], couleur = "ami", fleche = true, debut = 2.9, trace = 3.3 }]
+curseur = [{ t = 0, x = 44, y = 76 }, { t = 1.5, x = 17, y = 43, geste = "clic" }, { t = 2.9, x = 80, y = 42, geste = "clic" }]
+touches = [{ touche = "ravitailler", debut = 0.3, fin = 0.8 }]
+
+[[tutoriel.etapes]]
+texte = "Clic droit sur un chantier avec des camions : ils apportent ce qui manque aux chantiers de la zone."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "dessin/mur", etiquette = "Chantier", taille = 15, x = 78, y = 40, opacite = 0.5, cles = [{ t = 4.6 }, { t = 6, opacite = 1 }] },
+  { image = "unite/gbc-180", couleur = "ami", taille = 14, x = 14, y = 34, copies = [[0, 26]], cles = [{ t = 1.8 }, { t = 4.2, x = 58 }] },
+]
+curseur = [{ t = 0, x = 40, y = 80 }, { t = 1.7, x = 80, y = 42, geste = "clic-droit" }]
+
+[[tutoriel.etapes]]
+texte = "Un lot en caisses ou sur palettes se charge bien plus vite. La liste du bouton Charger sert aussi à emballer."
+fond = "herbe"
+duree = 6
+acteurs = [
+  { etiquette = "En vrac", taille = 10, x = 18, y = 30 },
+  { image = "forme/barre", couleur = "alerte", taille = 50, hauteur = 7, x = 60, y = 30, cles = [{ t = 0.5 }, { t = 6, niveau = 0.4 }] },
+  { image = "dessin/caisse", etiquette = "En caisses", taille = 8, x = 18, y = 58 },
+  { image = "forme/barre", couleur = "ami", taille = 50, hauteur = 7, x = 60, y = 58, cles = [{ t = 0.5 }, { t = 3, niveau = 1 }] },
+  { image = "dessin/coche", taille = 7, x = 92, y = 57, opacite = 0, cles = [{ t = 3 }, { t = 3.3, opacite = 1 }] },
+]

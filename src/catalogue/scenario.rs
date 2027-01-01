@@ -14,12 +14,12 @@ use beta1_common::geo::{Pos, TERRITOIRES};
 use super::categories::Categories;
 use super::objets::Objet;
 use super::{
-    ConstructionInitiale, DepotInitial, Erreurs, IdBombe, IdConstruction, IdRessource, IdZombie, Lu, Scenario,
+    ConstructionInitiale, DepotInitial, Erreurs, IdBombe, IdConstruction, IdRessource, IdZombie, Objets, Scenario,
     SnleInitial, StocksLieux, TypeAeronef, TypeBombe, TypeConstruction, TypeNavire, TypeRessource, TypeZombie, a_bord,
-    aeronefs, compiler_scenario, flotte, id_regiment, id_ressource, objets, ouverture, position, surcharges,
+    aeronefs, compiler_scenario, flotte, id_regiment, id_ressource, numero, objets, ouverture, position, surcharges,
 };
 
-/// Tout ce à quoi un scénario renvoie, déjà compilé et trié par identifiant.
+/// Tout ce à quoi un scénario renvoie, déjà compilé, dans l'ordre des numéros.
 pub(super) struct Compiles<'a> {
     pub zombies: &'a [TypeZombie],
     pub regiments: &'a [Regiment],
@@ -37,16 +37,12 @@ pub(super) struct Compiles<'a> {
 /// Ce qu'un scénario peut nommer, et son fichier.
 pub(super) type Contexte<'a> = (&'a Compiles<'a>, &'a Path);
 
-/// Les scénarios, par identifiant croissant.
-pub(super) fn compiler(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    c: &Compiles,
-    erreurs: &mut Erreurs,
-) -> Vec<Scenario> {
+/// Les scénarios.
+pub(super) fn compiler(objets: &Objets, c: &Compiles, erreurs: &mut Erreurs) -> Vec<Scenario> {
     let mut scenarios = Vec::new();
     for ((_, id), lu) in objets {
         let Objet::Scenario(s) = &lu.objet else { continue };
-        let Ok(z) = c.zombies.binary_search_by(|z| z.id.as_str().cmp(&s.type_zombie)) else {
+        let Some(z) = numero(c.zombies, |x| &x.id, &s.type_zombie) else {
             erreurs.ajouter(&lu.chemin, format!("type_zombie « {} » : aucun zombie de ce nom", s.type_zombie));
             continue;
         };
@@ -100,9 +96,9 @@ impl ABord<'_> {
             let (regiment, navire, pos) = self.placer(noms, position(g.zone, g.x, g.y), &champ, erreurs);
             let mut membres = Vec::with_capacity(g.membres.len());
             for m in &g.membres {
-                match unites.binary_search_by(|u| u.id.as_str().cmp(m)) {
-                    Ok(i) => membres.push(IdUnite(i as u16)),
-                    Err(_) => erreurs.ajouter(self.chemin, format!("{champ} : aucune unité « {m} »")),
+                match numero(unites, |x| &x.id, m) {
+                    Some(i) => membres.push(IdUnite(i as u16)),
+                    None => erreurs.ajouter(self.chemin, format!("{champ} : aucune unité « {m} »")),
                 }
             }
             groupes.push(GroupeInitial {
@@ -117,7 +113,7 @@ impl ABord<'_> {
         groupes
     }
 
-    /// Formations du scénario ; `modeles` : tous les modèles, triés par identifiant.
+    /// Formations du scénario ; `modeles` : tous les modèles, dans l'ordre de leurs numéros.
     pub fn formations(
         &self,
         s: &objets::Scenario,
@@ -127,7 +123,7 @@ impl ABord<'_> {
         let mut posees = Vec::with_capacity(s.formations.len());
         for (k, f) in s.formations.iter().enumerate() {
             let champ = format!("formations[{k}]");
-            let Ok(i) = modeles.binary_search_by(|x| x.id.as_str().cmp(&f.formation)) else {
+            let Some(i) = numero(modeles, |x| &x.id, &f.formation) else {
                 erreurs.ajouter(self.chemin, format!("{champ} : aucune formation « {} »", f.formation));
                 continue;
             };
@@ -193,7 +189,9 @@ fn stocks(
     erreurs: &mut Erreurs,
 ) -> Vec<(IdRessource, f32)> {
     let id = |r: &str, erreurs: &mut Erreurs| id_ressource(ressources, r, champ, chemin, erreurs);
-    liste.iter().filter_map(|(r, &q)| id(r, erreurs).map(|x| (x, q as f32))).collect()
+    let mut v: Vec<_> = liste.iter().filter_map(|(r, &q)| id(r, erreurs).map(|x| (x, q as f32))).collect();
+    v.sort_unstable_by_key(|x| x.0);
+    v
 }
 
 /// Comme [`stocks`], sans quantité nulle ni négative.
@@ -234,21 +232,21 @@ fn constructions(s: &objets::Scenario, (c, chemin): Contexte, erreurs: &mut Erre
     let constructions = c.constructions;
     let mut posees = Vec::with_capacity(s.constructions.len());
     for (k, c) in s.constructions.iter().enumerate() {
-        match constructions.binary_search_by(|t| t.id.as_str().cmp(&c.genre)) {
-            Ok(i) if c.niveau < constructions[i].niveaux => posees.push(ConstructionInitiale {
+        match numero(constructions, |x| &x.id, &c.genre) {
+            Some(i) if c.niveau < constructions[i].niveaux => posees.push(ConstructionInitiale {
                 genre: IdConstruction(i as u16),
                 position: position(c.zone, c.x, c.y),
                 cap: cap_scenario(c.cap),
                 niveau: c.niveau,
             }),
-            Ok(i) => erreurs.ajouter(
+            Some(i) => erreurs.ajouter(
                 chemin,
                 format!(
                     "constructions[{k}] : niveau {} pour « {} », qui a {} niveau(x)",
                     c.niveau, c.genre, constructions[i].niveaux
                 ),
             ),
-            Err(_) => erreurs.ajouter(chemin, format!("constructions[{k}] : aucune construction « {} »", c.genre)),
+            None => erreurs.ajouter(chemin, format!("constructions[{k}] : aucune construction « {} »", c.genre)),
         }
     }
     posees
@@ -274,9 +272,7 @@ fn snle(s: &objets::Scenario, (c, chemin): Contexte, erreurs: &mut Erreurs) -> V
     let bombes = c.bombes;
     let mut posees = Vec::with_capacity(s.snle.len());
     for (k, x) in s.snle.iter().enumerate() {
-        let missile = bombes
-            .binary_search_by(|b| b.id.as_str().cmp(&x.missile))
-            .ok()
+        let missile = numero(bombes, |x| &x.id, &x.missile)
             .filter(|&i| bombes[i].nucleaire.as_ref().is_some_and(|n| n.balistique.is_some()));
         match missile {
             Some(i) => posees.push(SnleInitial { nom: x.nom.clone(), missile: IdBombe(i as u16), nombre: x.nombre }),

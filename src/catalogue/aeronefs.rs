@@ -11,12 +11,12 @@ use beta1_common::catalogue::{
 };
 
 use super::objets::{self, Objet};
-use super::{Erreurs, Lu, armes as compiler_armes, flotte, porteur, position, scenario, vehicules};
+use super::{Erreurs, Objets, armes as compiler_armes, flotte, numero, porteur, position, scenario, vehicules};
 
 /// Aéronefs, par identifiant ; `ressources`, `bombes` et `armes` : tous les types, triés par identifiant. Leur largage
 /// et leur équipage viennent après ([`rattacher`]).
 pub(super) fn compiler(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     (ressources, bombes, armes): (&[TypeRessource], &[TypeBombe], &[TypeArme]),
     erreurs: &mut Erreurs,
 ) -> Vec<TypeAeronef> {
@@ -82,18 +82,18 @@ pub(super) fn compiler(
 /// Ce que les aéronefs désignent et qui se compile après eux : la plateforme de leur largage (D-03), une construction, et
 /// l'équipage qui s'en éjecte, des unités.
 pub(super) fn rattacher(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     (constructions, unites): (&[TypeConstruction], &[TypeUnite]),
     aeronefs: &mut [TypeAeronef],
     erreurs: &mut Erreurs,
 ) {
     for ((_, id), lu) in objets {
         let Objet::Aeronef(a) = &lu.objet else { continue };
-        let Ok(i) = aeronefs.binary_search_by(|x| x.id.as_str().cmp(id)) else { continue };
+        let Some(i) = numero(aeronefs, |x| &x.id, id) else { continue };
         aeronefs[i].ejection = a.ejection.as_ref().map(|e| ejection(e, unites, &lu.chemin, erreurs));
         let Some(l) = &a.largage else { continue };
-        match constructions.binary_search_by(|c: &TypeConstruction| c.id.as_str().cmp(&l.plateforme)) {
-            Ok(c) => {
+        match numero(constructions, |x| &x.id, &l.plateforme) {
+            Some(c) => {
                 aeronefs[i].largage = Some(LargageFret {
                     plateforme: IdConstruction(c as u16),
                     charge: l.charge as f32,
@@ -102,7 +102,7 @@ pub(super) fn rattacher(
                     intervalle: l.intervalle as f32,
                 })
             }
-            Err(_) => erreurs.ajouter(
+            None => erreurs.ajouter(
                 &lu.chemin,
                 format!("largage.plateforme « {} » : aucune construction de ce nom", l.plateforme),
             ),
@@ -130,8 +130,8 @@ fn entretien(e: &objets::Entretien, ressources: &[TypeRessource], chemin: &Path,
 fn ejection(e: &objets::Ejection, unites: &[TypeUnite], chemin: &Path, erreurs: &mut Erreurs) -> Ejection {
     let mut equipage = Vec::with_capacity(e.equipage.len());
     for nom in &e.equipage {
-        match unites.binary_search_by(|u| u.id.as_str().cmp(nom)) {
-            Ok(k) if unites[k].a_pied() => equipage.push(IdUnite(k as u16)),
+        match numero(unites, |x| &x.id, nom) {
+            Some(k) if unites[k].a_pied() => equipage.push(IdUnite(k as u16)),
             _ => erreurs.ajouter(chemin, format!("ejection.equipage « {nom} » : aucune unité à pied de ce nom")),
         }
     }
@@ -151,7 +151,7 @@ pub(super) fn poser(
     let premiere = flotte.iter().filter_map(|n| n.groupe).max().map_or(0, |g| g + 1);
     let mut patrouilles: Vec<&str> = Vec::new();
     for (k, a) in s.aeronefs.iter().enumerate() {
-        let Ok(i) = aeronefs.binary_search_by(|t| t.id.as_str().cmp(&a.genre)) else {
+        let Some(i) = numero(aeronefs, |x| &x.id, &a.genre) else {
             erreurs.ajouter(chemin, format!("aeronefs[{k}] : aucun aéronef « {} »", a.genre));
             continue;
         };
@@ -213,15 +213,15 @@ fn compiler_chargements(
             compiles.push(Chargement { id: c.id.clone(), bombe: None, nombre: 0 });
             continue;
         };
-        match bombes.binary_search_by(|b| b.id.as_str().cmp(bombe)) {
-            Ok(i) if bombes[i].nucleaire.as_ref().is_some_and(|n| n.balistique.is_some()) => erreurs.ajouter(
+        match numero(bombes, |x| &x.id, bombe) {
+            Some(i) if bombes[i].nucleaire.as_ref().is_some_and(|n| n.balistique.is_some()) => erreurs.ajouter(
                 chemin,
                 format!("chargements[{k}].bombe « {bombe} » : un missile balistique ne part pas d'un avion"),
             ),
-            Ok(i) => {
+            Some(i) => {
                 compiles.push(Chargement { id: c.id.clone(), bombe: Some(IdBombe(i as u16)), nombre: c.nombre });
             }
-            Err(_) => {
+            None => {
                 erreurs.ajouter(chemin, format!("chargements[{k}].bombe « {bombe} » : aucune bombe de ce nom"));
             }
         }

@@ -1,0 +1,71 @@
+#:schema ../../../schema/objet.schema.json
+# La carte : du relief au globe, les territoires, les filtres, la couche Contrôle.
+
+[tutoriel]
+scenario = "officiel"
+chapitre = "Premiers pas"
+ordre = 20
+titre = "La carte et le globe"
+
+[[tutoriel.etapes]]
+texte = "Reculez avec la molette. Le relief devient une carte, puis le globe."
+fond = "carte"
+duree = 7
+acteurs = [
+  { image = "dessin/maison", taille = 13, x = 36, y = 52, copies = [[16, -14], [30, 6]], cles = [{ t = 1 }, { t = 2.4, echelle = 0.2, opacite = 0 }] },
+  { image = "symbole/infanterie", couleur = "ami", taille = 7, x = 50, y = 50, opacite = 0, cles = [{ t = 2.2 }, { t = 2.8, opacite = 1 }, { t = 4 }, { t = 4.6, echelle = 0.3, opacite = 0 }] },
+  { image = "forme/carre", couleur = "encre", taille = 104, hauteur = 104, x = 50, y = 50, opacite = 0, cles = [{ t = 4.2 }, { t = 5, opacite = 1 }] },
+  { image = "dessin/globe", taille = 38, x = 50, y = 46, opacite = 0, echelle = 2.4, cles = [{ t = 4.2 }, { t = 5.6, opacite = 1, echelle = 1 }] },
+]
+curseur = [{ t = 0, x = 50, y = 62 }, { t = 0.9, x = 52, y = 56, geste = "molette" }, { t = 4, x = 52, y = 57, geste = "molette" }]
+
+[[tutoriel.etapes]]
+texte = "Les touches {touche:territoire-1} à {touche:territoire-6} mènent d'un territoire à l'autre, de la métropole à l'outre-mer."
+fond = "mer"
+duree = 7
+acteurs = [
+  { image = "dessin/ile", etiquette = "Antilles", taille = 17, x = 22, y = 30 },
+  { image = "dessin/ile", etiquette = "Guyane", taille = 17, x = 50, y = 52 },
+  { image = "dessin/ile", etiquette = "La Réunion", taille = 17, x = 78, y = 30 },
+  { image = "forme/cadre", couleur = "papier", taille = 26, hauteur = 36, x = 22, y = 32, cles = [{ t = 2.2 }, { t = 3, x = 50, y = 54 }, { t = 4.6 }, { t = 5.4, x = 78, y = 32 }] },
+]
+touches = [
+  { touche = "territoire-2", debut = 0.3, fin = 0.8 },
+  { touche = "territoire-3", debut = 2, fin = 2.5 },
+  { touche = "territoire-4", debut = 4.4, fin = 4.9 },
+]
+
+[[tutoriel.etapes]]
+texte = "{touche:filtres-affichage} ouvre les filtres : choisissez ce que montre la carte, comme les zombies, les dépôts ou l'électricité."
+fond = "carte"
+duree = 7
+acteurs = [
+  { image = "forme/disque", couleur = "zombie", taille = 14, x = 24, y = 34, opacite = 0, copies = [[9, 10], [-6, 14]], cles = [{ t = 1.8 }, { t = 2.2, opacite = 0.55 }] },
+  { image = "dessin/eclair", taille = 6, x = 44, y = 60, opacite = 0, copies = [[-24, 6]], cles = [{ t = 4.2 }, { t = 4.6, opacite = 1 }] },
+  { image = "forme/carre", couleur = "encre", taille = 30, hauteur = 50, x = 80, y = 44 },
+  { etiquette = "Filtres", taille = 10, x = 80, y = 25 },
+  { image = "forme/bouton", couleur = "doux", etiquette = "Densité", taille = 24, hauteur = 11, x = 80, y = 39 },
+  { image = "forme/bouton", couleur = "doux", etiquette = "Électricité", taille = 24, hauteur = 11, x = 80, y = 53 },
+  { image = "forme/cadre", couleur = "papier", taille = 24, hauteur = 11, x = 80, y = 39, opacite = 0, cles = [{ t = 1.6 }, { t = 1.8, opacite = 1 }] },
+  { image = "forme/cadre", couleur = "papier", taille = 24, hauteur = 11, x = 80, y = 53, opacite = 0, cles = [{ t = 4 }, { t = 4.2, opacite = 1 }] },
+]
+curseur = [{ t = 0, x = 60, y = 78 }, { t = 1.6, x = 82, y = 40, geste = "clic" }, { t = 4, x = 82, y = 54, geste = "clic" }]
+touches = [{ touche = "filtres-affichage", debut = 0.3, fin = 0.8 }]
+
+[[tutoriel.etapes]]
+texte = "La couche Contrôle résume la reconquête, commune par commune. Une commune verte est reprise."
+fond = "carte"
+duree = 7
+acteurs = [
+  { image = "forme/carre", couleur = "zombie", taille = 22, hauteur = 36, x = 22, y = 44, opacite = 0.75 },
+  { image = "forme/carre", couleur = "jaune", taille = 22, hauteur = 36, x = 50, y = 44, opacite = 0.75 },
+  { image = "forme/carre", couleur = "vegetal", taille = 22, hauteur = 36, x = 78, y = 44, opacite = 0.75 },
+  { nom = "rouge", image = "dessin/zombie", etiquette = "Rouge", taille = 8, x = 22, y = 40 },
+  { nom = "jaune", image = "dessin/corps", etiquette = "Jaune", taille = 12, x = 50, y = 42 },
+  { nom = "vert", image = "dessin/mairie", etiquette = "Vert", taille = 11, x = 78, y = 39 },
+]
+bulles = [
+  { sur = "rouge", cote = "haut", texte = "Il reste des zombies", debut = 0.6 },
+  { sur = "jaune", cote = "haut", texte = "Il reste des corps", debut = 2 },
+  { sur = "vert", cote = "haut", texte = "Ni l'un ni l'autre, mairie reprise", debut = 3.4 },
+]

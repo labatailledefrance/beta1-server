@@ -3,7 +3,6 @@
 //! objet de chaque genre au plus, et un dès qu'un autre objet en a besoin.
 //! Et la haute mer (G-01), dont tous les objets ne font qu'un réseau.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{
@@ -12,7 +11,7 @@ use beta1_common::catalogue::{
 };
 
 use super::objets::{Epaves, Objet, RemiseConstruction};
-use super::{Erreurs, Lu, id_ressource, oceans};
+use super::{Erreurs, Objets, id_ressource, numero, oceans};
 
 /// Règles qui valent pour tout le jeu.
 pub(super) struct Regles {
@@ -30,7 +29,7 @@ pub(super) struct Regles {
 /// Règles du feu, des bâtiments, des gravats, des cratères, des cours d'eau, des épaves, de la marche, des colons et de la
 /// haute mer.
 pub(super) fn compiler(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     (ressources, unites, itineraires): (&[TypeRessource], &[TypeUnite], &[ClasseItineraire]),
     racine: &Path,
     erreurs: &mut Erreurs,
@@ -133,8 +132,8 @@ fn en_vehicules(
             vehicules.push(None);
             continue;
         };
-        match unites.binary_search_by(|u| u.id.as_str().cmp(nom)) {
-            Ok(k) if !unites[k].a_pied() => vehicules.push(Some(IdUnite(k as u16))),
+        match numero(unites, |x| &x.id, nom) {
+            Some(k) if !unites[k].a_pied() => vehicules.push(Some(IdUnite(k as u16))),
             _ => erreurs.ajouter(chemin, format!("modeles.unite « {nom} » : aucun véhicule de ce nom")),
         }
     }
@@ -148,7 +147,7 @@ fn en_classe(
     chemin: &Path,
     erreurs: &mut Erreurs,
 ) -> Option<IdItineraire> {
-    let rang = itineraires.binary_search_by(|c| c.id.as_str().cmp(nom)).ok();
+    let rang = numero(itineraires, |x| &x.id, nom);
     if rang.is_none() {
         erreurs.ajouter(chemin, format!("journee.itineraire « {nom} » : aucun itinéraire de ce nom"));
     }
@@ -166,7 +165,7 @@ fn garder<T>(regle: Result<Option<T>, String>, racine: &Path, erreurs: &mut Erre
 /// La règle que donne le seul objet de son genre ; en erreur (`faute`) s'il y en a plusieurs, ou
 /// aucun alors qu'un autre objet la demande (`requise`).
 fn seule<T>(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     regle: impl Fn(&Objet) -> Option<T>,
     requise: impl Fn(&Objet) -> bool,
     faute: &str,

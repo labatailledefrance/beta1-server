@@ -1,0 +1,58 @@
+#:schema ../../../schema/objet.schema.json
+# L'arme nucléaire : tenir le centre, viser, voter.
+
+[tutoriel]
+scenario = "officiel"
+chapitre = "Le monde et les autres"
+ordre = 520
+titre = "La dissuasion"
+
+[[tutoriel.etapes]]
+texte = "{touche:affichage-dissuasion} ouvre la Dissuasion. Le centre de Rosnay doit être tenu par 10 hommes du génie et avoir du courant ou du gazole."
+fond = "carte"
+duree = 6
+acteurs = [
+  { nom = "r", image = "forme/cadre", couleur = "encre", etiquette = "Rosnay", taille = 9, hauteur = 16, x = 50, y = 42 },
+  { image = "dessin/pylone", taille = 6, x = 50, y = 42 },
+  { image = "unite/sapeur", couleur = "cuivre", etiquette = "Génie : 10", taille = 14, x = 2, y = 42, cles = [{ t = 2.4, x = 28 }] },
+  { image = "dessin/eclair", etiquette = "Courant", taille = 7, x = 74, y = 40, opacite = 0, cles = [{ t = 2.4 }, { t = 2.8, opacite = 1 }] },
+  { image = "dessin/coche", taille = 7, x = 50, y = 20, opacite = 0, cles = [{ t = 3.4 }, { t = 3.8, opacite = 1 }] },
+]
+touches = [{ touche = "affichage-dissuasion", debut = 0.3, fin = 0.8 }]
+
+[[tutoriel.etapes]]
+texte = "Bouton Tirer : un clic par cible sur la carte. Un missile M51 en a dix, une par tête."
+fond = "carte"
+duree = 7
+acteurs = [
+  { image = "forme/bouton", couleur = "papier", etiquette = "Tirer", taille = 14, hauteur = 12, x = 12, y = 20 },
+  { image = "dessin/cible", taille = 8, x = 42, y = 34, opacite = 0, cles = [{ t = 2.6 }, { t = 2.8, opacite = 1 }] },
+  { image = "dessin/cible", taille = 8, x = 62, y = 60, opacite = 0, cles = [{ t = 3.8 }, { t = 4, opacite = 1 }] },
+  { image = "dessin/cible", taille = 8, x = 82, y = 30, opacite = 0, cles = [{ t = 5 }, { t = 5.2, opacite = 1 }] },
+]
+curseur = [{ t = 0, x = 26, y = 60 }, { t = 1.2, x = 13, y = 22, geste = "clic" }, { t = 2.6, x = 42, y = 34, geste = "clic" }, { t = 3.8, x = 62, y = 60, geste = "clic" }, { t = 5, x = 82, y = 30, geste = "clic" }]
+
+[[tutoriel.etapes]]
+texte = "Tous les joueurs connectés votent pendant 2 minutes. Il faut plus de pour que de contre."
+fond = "ecran"
+duree = 7
+acteurs = [
+  { image = "forme/carre", couleur = "encre", taille = 48, hauteur = 52, x = 50, y = 42, opacite = 0.96 },
+  { etiquette = "Vote : tir nucléaire", taille = 10, x = 50, y = 23 },
+  { image = "forme/bouton", couleur = "papier", etiquette = "Pour", taille = 18, hauteur = 12, x = 38, y = 38 },
+  { image = "forme/bouton", couleur = "papier", etiquette = "Contre", taille = 18, hauteur = 12, x = 62, y = 38 },
+  { image = "forme/barre", couleur = "vegetal", etiquette = "Pour", taille = 18, hauteur = 5, x = 38, y = 52, niveau = 0.1, cles = [{ t = 1.8 }, { t = 6, niveau = 0.8 }] },
+  { image = "forme/barre", couleur = "zombie", etiquette = "Contre", taille = 18, hauteur = 5, x = 62, y = 52, niveau = 0.1, cles = [{ t = 1.8 }, { t = 6, niveau = 0.4 }] },
+]
+curseur = [{ t = 0, x = 50, y = 74 }, { t = 1.7, x = 40, y = 40, geste = "clic" }]
+
+[[tutoriel.etapes]]
+texte = "Voté, le missile part après quelques minutes et vole environ 20 minutes. Videz la zone de vos hommes."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "forme/cercle", couleur = "feu", taille = 42, hauteur = 70, x = 60, y = 46 },
+  { image = "dessin/cible", taille = 8, x = 60, y = 46 },
+  { image = "dessin/soldat", taille = 6, x = 52, y = 40, copies = [[6, 5], [-2, 14]], cles = [{ t = 1 }, { t = 4.4, x = 16 }] },
+  { image = "forme/barre", couleur = "feu", etiquette = "20 min", taille = 26, hauteur = 5, x = 18, y = 14, niveau = 1, cles = [{ t = 6.6, niveau = 0 }] },
+]

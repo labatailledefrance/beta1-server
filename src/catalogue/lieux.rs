@@ -2,8 +2,6 @@
 //! ressources, aux recettes de la production (A-09) et aux métiers des colons (A-15) : les objets `recette` et `metier`,
 //! compilés ici aussi.
 
-use std::collections::BTreeMap;
-
 use std::path::Path;
 
 use beta1_common::catalogue::{
@@ -14,7 +12,7 @@ use beta1_common::catalogue::{
 use super::categories::Categories;
 use super::objets::{self, Objet, Renvois};
 use super::scenario::quantites;
-use super::{Erreurs, Lu, id_regiment, id_ressource, types_unites};
+use super::{Erreurs, Objets, id_regiment, id_ressource, numero, types_unites};
 
 /// Ce qu'une usine peut monter : les véhicules, les aéronefs et les navires du catalogue.
 pub(super) type Engins<'a> = (&'a [TypeUnite], &'a [TypeAeronef], &'a [TypeNavire]);
@@ -26,18 +24,14 @@ fn engin(
     chemin: &Path,
     erreurs: &mut Erreurs,
 ) -> Option<EnginNeuf> {
-    let rang = |x: Result<usize, usize>| x.ok().map(|k| k as u16);
+    let rang = |x: Option<usize>| x.map(|k| k as u16);
     let (quoi, nom) = match (&e.unite, &e.aeronef, &e.navire) {
         (Some(n), None, None) => {
-            let k = rang(unites.binary_search_by(|t| t.id.as_str().cmp(n)));
+            let k = rang(numero(unites, |x| &x.id, n));
             (k.filter(|&k| unites[usize::from(k)].vehicule.is_some()).map(|k| Engin::Unite(IdUnite(k))), n)
         }
-        (None, Some(n), None) => {
-            (rang(aeronefs.binary_search_by(|t| t.id.as_str().cmp(n))).map(|k| Engin::Aeronef(IdAeronef(k))), n)
-        }
-        (None, None, Some(n)) => {
-            (rang(navires.binary_search_by(|t| t.id.as_str().cmp(n))).map(|k| Engin::Navire(IdNavire(k))), n)
-        }
+        (None, Some(n), None) => (rang(numero(aeronefs, |x| &x.id, n)).map(|k| Engin::Aeronef(IdAeronef(k))), n),
+        (None, None, Some(n)) => (rang(numero(navires, |x| &x.id, n)).map(|k| Engin::Navire(IdNavire(k))), n),
         // Déjà signalé par la vérification.
         _ => return None,
     };
@@ -48,12 +42,7 @@ fn engin(
 }
 
 /// Les recettes, par identifiant croissant.
-fn recettes(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    ressources: &[TypeRessource],
-    engins: Engins<'_>,
-    erreurs: &mut Erreurs,
-) -> Vec<Recette> {
+fn recettes(objets: &Objets, ressources: &[TypeRessource], engins: Engins<'_>, erreurs: &mut Erreurs) -> Vec<Recette> {
     let mut v = Vec::new();
     for ((_, id), lu) in objets {
         let Objet::Recette(r) = &lu.objet else { continue };
@@ -70,7 +59,7 @@ fn recettes(
 }
 
 /// Les métiers, par identifiant croissant : ensemble, ils ne dépassent pas le nombre des colons.
-fn metiers(objets: &BTreeMap<(&'static str, String), Lu>, erreurs: &mut Erreurs) -> Vec<Metier> {
+fn metiers(objets: &Objets, erreurs: &mut Erreurs) -> Vec<Metier> {
     let mut v: Vec<Metier> = Vec::new();
     for ((_, id), lu) in objets {
         let Objet::Metier(m) = &lu.objet else { continue };
@@ -92,7 +81,7 @@ pub(super) struct Lieux {
 /// Les recettes, les métiers et les types de lieux, par identifiant croissant. Une formation qui s'instruit demande un camp
 /// d'entraînement.
 pub(super) fn compiler(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     (categories, regiments, ressources): (&Categories, &[Regiment], &[TypeRessource]),
     engins: Engins<'_>,
     erreurs: &mut Erreurs,
@@ -114,15 +103,15 @@ pub(super) fn compiler(
         seuls.dedup();
         let mut faites = Vec::with_capacity(l.recettes.len());
         for nom in &l.recettes {
-            match recettes.binary_search_by(|r| r.id.as_str().cmp(nom)) {
-                Ok(k) => faites.push(IdRecette(k as u16)),
-                Err(_) => erreurs.ajouter(&lu.chemin, format!("recettes : aucune recette « {nom} »")),
+            match numero(&recettes, |x| &x.id, nom) {
+                Some(k) => faites.push(IdRecette(k as u16)),
+                None => erreurs.ajouter(&lu.chemin, format!("recettes : aucune recette « {nom} »")),
             }
         }
         faites.sort_unstable();
         faites.dedup();
         let metier = l.emploi.as_ref().and_then(|e| {
-            let k = metiers.binary_search_by(|m| m.id.as_str().cmp(&e.metier)).ok();
+            let k = numero(&metiers, |x| &x.id, &e.metier);
             if k.is_none() {
                 erreurs.ajouter(&lu.chemin, format!("emploi.metier : aucun métier « {} »", e.metier));
             }
