@@ -541,6 +541,39 @@ fn unites_et_tirs_proches_de_la_vue() {
     assert_eq!(vues.iter().map(|u| u.numero).collect::<Vec<_>>(), [2, 3]);
 }
 
+/// Plus d'unités à portée que le message n'en porte : celles qui manquent sont les plus lointaines, quel que soit leur numéro.
+#[test]
+fn les_unites_sous_la_camera_d_abord() {
+    use beta1_common::protocol::{MAX_UNITES_VUES, Tache, UniteVue};
+    use beta1_server::reseau::SuiviUnites;
+    let max = MAX_UNITES_VUES as u32;
+    // Les plus petits numéros au loin, les dernières arrivées sous la caméra.
+    let u = |numero: u32| UniteVue {
+        numero,
+        genre: 0,
+        pos: CAMERA.offset([(2 * max - numero) as f32, 0.0]),
+        cap: 0,
+        drapeaux: 0,
+        tache: Tache::Tenir,
+        but: None,
+        vehicule: None,
+        munitions: [None; 4],
+        secondee: false,
+        tourelle: None,
+        sante: None,
+    };
+    let inst = Instantane { unites: Arc::new((1..=2 * max).map(u).collect()), ..Default::default() };
+    let (mut suivi, mut vues) = (SuiviUnites::default(), Vec::new());
+    let mut vus_de = |camera| {
+        let ServerMessage::Unites { unites, .. } = suivi.maj(&inst, camera) else { panic!() };
+        unites.recevoir(&mut vues);
+        vues.iter().map(|u| u.numero).collect::<Vec<_>>()
+    };
+    assert_eq!(vus_de(CAMERA), (max + 1..=2 * max).collect::<Vec<_>>());
+    // La caméra va vers les autres : elles entrent, celles qu'elle quitte sortent.
+    assert_eq!(vus_de(CAMERA.offset([2.0 * max as f32, 0.0])), (1..=max).collect::<Vec<_>>());
+}
+
 #[test]
 fn constructions_et_depots_envoyes_quand_ils_changent() {
     use beta1_common::protocol::{ConstructionVue, ConstructionsTile, DepotVue};
