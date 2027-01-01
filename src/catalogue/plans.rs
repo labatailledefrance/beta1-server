@@ -2,7 +2,6 @@
 //! élément empilé suit celui du dessous, et aucun n'en recouvre un autre : un plan posé sur un
 //! terrain libre l'est en entier.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{ElementPlan, IdConstruction, Plan, TypeConstruction, cap_scenario};
@@ -10,14 +9,10 @@ use beta1_common::emprise::{EMPILE, Emprise, genent};
 use beta1_common::geo::{Pos, TileId};
 
 use super::objets::{self, Objet};
-use super::{Erreurs, Lu};
+use super::{Erreurs, Objets, numero};
 
 /// Plans du catalogue, par identifiant ; `constructions` : tous les types, triés par identifiant.
-pub(super) fn compiler(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    constructions: &[TypeConstruction],
-    erreurs: &mut Erreurs,
-) -> Vec<Plan> {
+pub(super) fn compiler(objets: &Objets, constructions: &[TypeConstruction], erreurs: &mut Erreurs) -> Vec<Plan> {
     let mut plans = Vec::new();
     for ((_, id), lu) in objets {
         let Objet::Plan(p) = &lu.objet else { continue };
@@ -31,7 +26,7 @@ fn plan(id: &str, p: &objets::Plan, constructions: &[TypeConstruction], chemin: 
     // Éléments gardés et leur emprise, le pivot à l'origine.
     let mut faits: Vec<(ElementPlan, Emprise)> = Vec::with_capacity(p.constructions.len());
     for (k, e) in p.constructions.iter().enumerate() {
-        let Ok(i) = constructions.binary_search_by(|c| c.id.as_str().cmp(&e.genre)) else {
+        let Some(i) = numero(constructions, |x| &x.id, &e.genre) else {
             erreurs.ajouter(chemin, format!("constructions[{k}] : aucune construction « {} »", e.genre));
             continue;
         };

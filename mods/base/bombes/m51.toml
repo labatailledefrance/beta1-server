@@ -1,17 +1,18 @@
 #:schema ../../../schema/objet.schema.json
 # M51 (documentation/game-elements/units/naval/snle-triomphant.md) : missile balistique d'un SNLE,
-# à têtes multiples (MIRV) : dix têtes nucléaires océaniques (TNO) de 100 kt, une cible chacune,
+# à têtes multiples (MIRV) : dix têtes nucléaires de 1 kt, une cible chacune,
 # choisies par le joueur (G-05). Tiré sur un vote des joueurs (H-04), l'ordre transmis par le CTM
 # de Rosnay. Valeurs publiques approchées, toutes à vérifier (D-06).
 [bombe]
 munition = "m51"
 precision = 150.0
 
-# Sa charge, par tête (G-05) : 100 kt (10⁸ kg d'équivalent TNT), explosion aérienne à 1 km.
+# Sa charge, par tête (G-05) : 1 kt (10⁶ kg d'équivalent TNT), explosion aérienne à 220 m, comme l'ASMP-A.
 [bombe.charge]
-rendement = 1.0e8
-hauteur = 1000.0
-bruit = 100000.0
+rendement = 1.0e6
+hauteur = 220.0
+# La portée du bruit suit la racine cubique du rendement, comme le souffle.
+bruit = 15000.0
 nucleaire = true
 
 [bombe.nucleaire]

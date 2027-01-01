@@ -1,14 +1,13 @@
 //! Véhicules du catalogue compilés : ce que leur motorisation prend à d'autres objets (carburant,
 //! catégorie de blindage, classes qu'un dépanneur remorque ou qu'un porte-char prend, fret qu'il porte en entrant en jeu), par indice.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{ClasseItineraire, IdItineraire, IdRessource, Motorisation, Reparation, TypeRessource};
 
 use super::objets::{Blindage, Objet, Vehicule};
 use super::scenario::quantites;
-use super::{Erreurs, Lu, id_ressource};
+use super::{Erreurs, Lu, Objets, id_ressource, numero};
 
 /// Le carburant d'un moteur et celui de secours, de ces noms, écrits dans `chemin` ; `None`, erreurs rapportées, si l'un
 /// n'existe pas, ou si c'est le même.
@@ -32,7 +31,7 @@ pub(super) fn carburants(
 /// Ce que coûte la réparation d'un véhicule de ce `blindage` et de cette classe d'itinéraire : les pièces du premier, les
 /// pneus ou les chenilles de la seconde.
 fn reparation(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     (blindage, fichier): (&Blindage, &Path),
     itineraire: &str,
     ressources: &[TypeRessource],
@@ -55,7 +54,7 @@ fn reparation(
 /// Motorisation du véhicule `v` de la classe `itineraire`, écrit dans `chemin` ; `ressources` et `itineraires` : tous les types,
 /// triés par identifiant. `None`, erreurs rapportées, s'il renvoie à un objet inconnu.
 pub(super) fn motorisation(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     (v, itineraire): (&Vehicule, &str),
     (ressources, itineraires): (&[TypeRessource], &[ClasseItineraire]),
     chemin: &Path,
@@ -76,7 +75,7 @@ pub(super) fn motorisation(
         dotation.push((id_ressource(ressources, r, "vehicule.dotation", chemin, erreurs)?, q as f32));
     }
     let mut classe = |champ: &str, nom: &String| {
-        let i = itineraires.binary_search_by(|c| c.id.cmp(nom)).ok();
+        let i = numero(itineraires, |x| &x.id, nom);
         if i.is_none() {
             erreurs.ajouter(chemin, format!("vehicule.depannage.{champ} « {nom} » : aucune classe de ce nom"));
         }

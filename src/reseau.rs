@@ -54,7 +54,8 @@
 //! cherche ([`recherche`]).
 //!
 //! Paroles (H-03) : la discussion et les signaux de la carte passent d'un thread à l'autre sans que la simulation en sache
-//! rien ([`paroles`]). Aéronefs : pourquoi l'un d'eux n'exécute pas un ordre, à son seul auteur ([`refus`]).
+//! rien ([`paroles`]). Régiments sous le contrôle exclusif d'un joueur, de même : les ordres des autres s'arrêtent ici
+//! ([`verrous`]). Aéronefs : pourquoi l'un d'eux n'exécute pas un ordre, à son seul auteur ([`refus`]).
 //!
 //! Alertes (D-04) : communes, chaque client reçoit la liste entière à la connexion
 //! et quand elle change ([`crate::alertes`]).
@@ -66,6 +67,7 @@
 //! les aéronefs, pour la carte et le globe ; le même message pour tous, encodé une
 //! fois dans l'instantané ([`positions`]).
 
+pub mod administration;
 pub mod budgets;
 mod client;
 pub mod comptes;
@@ -84,6 +86,7 @@ mod regards;
 mod reveil;
 pub mod suivi;
 pub mod transports;
+pub mod verrous;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{TcpListener, TcpStream};
@@ -646,6 +649,12 @@ struct Abonne {
     connexion: u64,
     /// Adresse (sa voix aux votes, H-04).
     adresse: String,
+    /// Dernier pseudo sous lequel il s'est montré.
+    pseudo: Option<String>,
+    /// Sa couleur : le plus petit rang, à partir de 1, qu'aucun autre n'a à son arrivée.
+    couleur: u16,
+    /// Son arrivée.
+    depuis: Instant,
     /// File des états.
     file: Sender<Envoi>,
     /// File de ce qui n'est que pour lui, envoyé avant les états.
@@ -780,6 +789,8 @@ pub struct Shared {
     ordres: FileOrdres,
     /// Ce que les joueurs se disent.
     paroles: paroles::Paroles,
+    /// Régiments sous le contrôle exclusif d'un joueur.
+    pub verrous: verrous::Verrous,
     /// Ordres perdus : rate limit d'un client, ou file pleine.
     ordres_perdus: AtomicU64,
     /// Heure UTC du tick 0 (ms).
@@ -811,6 +822,10 @@ pub struct Shared {
     pub joueurs_max: usize,
     /// Places prises : une par client accepté, du `Welcome` à sa déconnexion.
     places: AtomicUsize,
+    /// Adresses exclues par l'administrateur ([`administration`]).
+    exclusions: administration::Exclusions,
+    /// Dépôts au dernier relevé, pour l'administrateur.
+    depots: Mutex<DepotsVus>,
 }
 
 /// Place d'un joueur, rendue à sa déconnexion.
@@ -900,6 +915,9 @@ impl Shared {
     /// Envoie l'état et l'instantané des zombies, que chaque client filtre selon sa vue.
     pub fn broadcast_etat(&self, bytes: Vec<u8>, zombies: Arc<Instantane>) {
         *self.organigramme.lock().unwrap_or_else(PoisonError::into_inner) = zombies.organigramme.clone();
+        if let Some(d) = &zombies.depots {
+            *self.depots.lock().unwrap_or_else(PoisonError::into_inner) = d.clone();
+        }
         self.envoyer(Envoi { octets: bytes.into(), zombies: Some(zombies) });
     }
     fn envoyer(&self, e: Envoi) {
@@ -979,10 +997,18 @@ impl Shared {
     pub fn adresses(&self) -> std::collections::BTreeSet<String> {
         self.clients.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|a| a.adresse.clone()).collect()
     }
+    /// Dernier organigramme publié.
+    fn organigramme(&self) -> Arc<VueOrganigramme> {
+        self.organigramme.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
     fn recevoir_ordre(&self, quota: &mut Quota, ordre: OrdreRecu) -> Result<(), RaisonPerdu> {
-        let organigramme = self.organigramme.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let organigramme = self.organigramme();
         if !quota.ordre(unites_en_marche(&ordre, &organigramme)) {
             return Err(self.perdre(RaisonPerdu::Debit));
+        }
+        // Un refus, pas une perte : le joueur en connaît la raison, et le serveur va bien.
+        if self.verrous.interdit(&ordre, &organigramme, Instant::now()) {
+            return Err(RaisonPerdu::Verrou);
         }
         self.ordres.envoi.try_send(ordre).map_err(|_| self.perdre(RaisonPerdu::Charge))
     }
@@ -1019,8 +1045,12 @@ impl Shared {
         let (file, etats) = bounded(QUEUE_DEPTH);
         let (envoi, urgents) = bounded(FILE_URGENTS);
         let connexion = self.connexions.fetch_add(1, Ordering::Relaxed) + 1;
-        let abonne = Abonne { connexion, adresse, file, urgents: envoi };
-        self.clients.lock().unwrap_or_else(PoisonError::into_inner).push(abonne);
+        let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        let prises: BTreeSet<u16> = clients.iter().map(|a| a.couleur).collect();
+        let couleur = (1..u16::MAX).find(|c| !prises.contains(c)).unwrap_or(u16::MAX);
+        let depuis = Instant::now();
+        clients.push(Abonne { connexion, adresse, pseudo: None, couleur, depuis, file, urgents: envoi });
+        drop(clients);
         self.mouvements.fetch_add(1, Ordering::Release);
         (connexion, Files { etats, urgents })
     }
@@ -1091,6 +1121,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     let (connexion, files) = shared.subscribe(adresse.clone());
     let mut present = Present::arrive(au_journal(&adresse));
     let fin = tenir(&mut ws, &files, Client::new(connexion, adresse), shared, &mut present);
+    shared.verrous.partir(connexion);
     if let Err(e) = &fin {
         present.raison = rupture(e.as_ref());
     }
@@ -1131,7 +1162,7 @@ fn tenir(
         }
         let Some((etats, sautes)) = files.etats() else {
             present.raison = "retire";
-            return Ok(());
+            return congedier(ws);
         };
         JAUGES.envois_perdus.fetch_add(sautes as u64, Ordering::Relaxed);
         client.reveil.etats(etats.len() + sautes, Instant::now());
@@ -1168,6 +1199,19 @@ fn tenir(
             mesure = Instant::now();
         }
     }
+}
+
+/// Attente au plus de l'adieu d'un joueur exclu : fermer avant qu'il ait tout lu pourrait lui coûter la raison.
+const ATTENTE_ADIEU: Duration = Duration::from_secs(2);
+
+/// Dit à un joueur que l'administrateur l'a exclu, et raccroche.
+fn congedier(ws: &mut tungstenite::WebSocket<TcpStream>) -> Result<(), Box<dyn std::error::Error>> {
+    emettre(ws, ServerMessage::Rejected { reason: RejectReason::Exclu }.encode().into())?;
+    ws.close(None)?;
+    ws.get_mut().set_read_timeout(Some(ATTENTE_ADIEU))?;
+    let debut = Instant::now();
+    while debut.elapsed() < ATTENTE_ADIEU && ws.read().is_ok() {}
+    Ok(())
 }
 
 /// Accueille une connexion : répond à une route HTTP, ou fait la poignée de main WebSocket et
@@ -1230,10 +1274,12 @@ fn accueillir(
         &shared.affichage,
     );
     let accepted = matches!(reply, ServerMessage::Welcome { .. });
+    let exclu = accepted && shared.exclusions.vise(&adresse);
     // La place est prise avant le Welcome et rendue à la déconnexion.
-    let place = if accepted { shared.prendre_place() } else { None };
+    let place = if accepted && !exclu { shared.prendre_place() } else { None };
     let (reply, issue) = match (accepted, &place) {
         (true, Some(_)) => (reply, "accepte"),
+        (true, None) if exclu => (ServerMessage::Rejected { reason: RejectReason::Exclu }, "exclu"),
         (true, None) => (ServerMessage::Rejected { reason: RejectReason::Full }, "plein"),
         (false, _) => (reply, "refuse"),
     };

@@ -7,10 +7,10 @@ use beta1_common::catalogue::{LienMer, Oceans, Passage, Porte};
 use beta1_common::geodesie::{Geo, dans_zone};
 
 use super::objets::{Objet, PassageMer};
-use super::{Erreurs, Lu};
+use super::{Erreurs, Objets};
 
 /// Le réseau des passages ; `None` si aucun mod n'en donne, ou s'il est refusé (erreurs rapportées).
-pub(super) fn compiler(objets: &BTreeMap<(&'static str, String), Lu>, erreurs: &mut Erreurs) -> Option<Oceans> {
+pub(super) fn compiler(objets: &Objets, erreurs: &mut Erreurs) -> Option<Oceans> {
     let mut poses: BTreeMap<&str, (&PassageMer, &Path)> = BTreeMap::new();
     for lu in objets.values() {
         let Objet::Ocean(o) = &lu.objet else { continue };

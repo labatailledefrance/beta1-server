@@ -45,6 +45,27 @@ jobs:
         i=$($banc --scene officiel --ticks 1000 --threads 16 --hash)
         echo "Partie officielle, 1 thread : $h ; 16 threads : $i"
         test "$h" = "$i"
+        # Une partie de la version en place se reprend avec celle-ci (A-13) : l'image publiée de main joue la partie
+        # officielle une minute et s'arrête ; celle-ci dit si elle la garde, la joue, et garde aussi la sienne.
+        tiles=$(realpath ../data/generated/essai-ci/publication)
+        monde=$(mktemp -d)
+        docker run --detach --name avant --user "$(id -u)" --publish 127.0.0.1:7425:7425 \
+          --volume "$tiles:/tiles:ro" --volume "$monde:/monde" \
+          ghcr.io/labatailledefrance/beta1-server:main --tiles /tiles --sauvegardes /monde --threads 4
+        curl -fsS --retry 90 --retry-delay 2 --retry-all-errors http://127.0.0.1:7425/etat > /dev/null
+        sleep 60
+        docker stop --time 90 avant
+        docker logs --tail 5 avant
+        docker rm avant
+        gardee() {
+          target/release/beta1-server --tiles "$tiles" --sauvegardes "$monde" --threads 4 --partie-gardee | tee garde.txt
+          grep -q '^partie gardée' garde.txt
+        }
+        gardee
+        timeout --signal TERM 90 target/release/beta1-server --tiles "$tiles" --sauvegardes "$monde" --threads 4 \
+          --listen 127.0.0.1:7425 || test $? = 124
+        gardee
+        ls -R "$monde"
         mkdir -p mesures
         chiffres=$($banc --threads 4 --csv 2> >(tee banc.txt >&2))
         joueurs=$($banc --threads 4 --ticks 1400 --clients 20 --csv 2> >(tee joueurs.txt >&2))

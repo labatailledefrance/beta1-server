@@ -29,9 +29,9 @@ pub(super) struct Paroles {
 }
 
 impl Paroles {
-    /// Un joueur parle à tous, au tick `tick`. Un lieu hors des territoires ne se montre pas : il viendrait d'un message
+    /// Un joueur, son pseudo et sa couleur, parle à tous, au tick `tick`. Un lieu hors des territoires ne se montre pas : il viendrait d'un message
     /// forgé.
-    pub fn dire(&self, tick: u64, auteur: String, texte: String, lieu: Option<Pos>) {
+    pub fn dire(&self, tick: u64, (auteur, couleur): (String, u16), texte: String, lieu: Option<Pos>) {
         let lieu =
             lieu.filter(|p| usize::from(p.tile.zone()) < TERRITOIRES && p.tile.ix >= 0 && NORDS.contains(&p.tile.iy));
         if texte.is_empty() && lieu.is_none() {
@@ -42,7 +42,7 @@ impl Paroles {
         if dernieres.len() == MAX_PAROLES {
             dernieres.pop_front();
         }
-        dernieres.push_back(Parole { numero, tick, auteur, texte, lieu });
+        dernieres.push_back(Parole { numero, tick, auteur, couleur, texte, lieu });
         self.prochaine.store(numero.wrapping_add(1), Ordering::Release);
     }
 
@@ -66,7 +66,7 @@ mod tests {
     const BREST: Pos = Pos { tile: TileId { ix: 146, iy: 6839 }, local: [0.0; 2] };
 
     fn dire(p: &Paroles, texte: &str, lieu: Option<Pos>) {
-        p.dire(7, "Marin".into(), texte.into(), lieu);
+        p.dire(7, ("Marin".into(), 1), texte.into(), lieu);
     }
 
     fn textes(p: &Paroles, attendue: &mut u32) -> Vec<String> {

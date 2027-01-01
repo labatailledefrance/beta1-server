@@ -40,6 +40,7 @@ src/
   enregistrement.rs,
   enregistrement/     ordres et autres entrées d'une partie, tick par tick, et leur rejeu
   reseau.rs, reseau/  WebSocket, handshake, envoi de l'état à chaque client, routes HTTP
+  admin.rs, admin/    panneau d'administration, une page web que seule la machine du serveur atteint
   identite.rs         adresse d'un joueur derrière le reverse proxy (sa voix aux votes) et son
                       pseudonyme au journal
   telemetrie.rs,
@@ -50,7 +51,7 @@ src/
   releve.rs           ce que contient le monde, compté pour les métriques des domaines
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,
                       aéronefs, navires, scénario, régiments, formations, règles de santé,
-                      fleuves navigables, surcharges de marée et de bâtiments…),
+                      fleuves navigables, surcharges de marée et de bâtiments, tutoriels…),
                       textes en Fluent dans locales/fr/, assets déclarés dans assets.toml
 schema/               JSON Schemas des fichiers de mods, pour l'autocomplétion dans l'éditeur
 tests/essais/         tests d'intégration, un seul binaire : un fichier par sujet, inscrit dans main.rs
@@ -75,16 +76,17 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | Option | Rôle | Défaut |
 |---|---|---|
 | `--listen ADRESSE` | Adresse d'écoute du WebSocket, en clair : en production, le TLS est porté par un reverse proxy, qui sert aussi les données sur le même hôte (le client n'accepte que HTTPS, hors variables d'essai). Le même port répond à `GET /etat` (empreinte du protocole, joueurs, scénario, cadence du temps, tiles actives, bilan de la partie : zombies et communes), que le menu du client lit sans rejoindre la partie et qu'un site d'un autre domaine peut lire, et à `GET /catalogue` (catalogue et affichage du handshake, pour la scène du fond du menu) | `0.0.0.0:7425` |
+| `--admin ADRESSE` ou `LBDF_ADMIN` | Adresse du panneau d'administration, `127.0.0.1` ou `[::1]` seulement (voir « Administrer ») ; `off` : pas de panneau | `127.0.0.1:7426` |
 | `--threads N` | Threads de la simulation | `16` |
 | `--entete-ip EN-TETE` | En-tête HTTP de l'adresse du client posé par le reverse proxy de confiance (`x-real-ip` derrière Traefik) : l'identité d'un votant aux votes sur les frappes nucléaires (une voix par adresse IPv4, par réseau /64 en IPv6) ; sans lui, l'adresse du pair TCP | aucun |
 | `LBDF_PREUVE_PROXY` (ou `--preuve-proxy SECRET`, lisible dans la liste des processus) | Secret d'au moins 32 caractères que le reverse proxy joint à chaque connexion, dans l'en-tête `x-lbdf-preuve` : `--entete-ip` n'est alors cru que d'une connexion qui le porte, et ce qui joint le serveur sans passer par le proxy n'a qu'une voix | aucun : l'en-tête est cru de tout pair, avec un avertissement au journal |
 | `--mods DOSSIER` ou `MODS` | Dossier des mods, un sous-dossier par mod | `mods` (`/mods` dans l'image) |
 | `--mod ID,…` | Mods à charger, dans l'ordre (dépendances d'abord) ; un mod chargé plus tard remplace les objets de même identifiant | `base` |
-| `--scenario ID` | Scénario à jouer, pris dans les mods ; un autre remet le monde à zéro | `officiel` |
+| `--scenario ID` | Scénario à jouer, pris dans les mods ; un autre demande une autre saison | `officiel` |
 | `--saison NOM` ou `LBDF_SAISON` | Saison de la partie, un nom au choix : la changer remet le monde à zéro, la partie finie archivée ; redémarrer sans la changer la reprend | `1` |
 | `--tiles DOSSIER` ou `TILES` | Publication de tiles produite par [beta1-datachain](https://github.com/labatailledefrance/beta1-datachain) | aucune : tout est mer |
 | `--meteo FICHIER` ou `METEO` | Prévisions météo (`meteo.bin`, produit par beta1-datachain), relues quand le fichier change | aucune : météo calme |
-| `--sauvegardes DOSSIER` ou `SAUVEGARDES` | Instantanés du monde, écrits régulièrement (`--instantanes-periode`), les plus récents gardés (`--instantanes-gardes`), et un dernier à l'arrêt demandé (SIGTERM, Ctrl+C) ; au démarrage, le serveur reprend le plus récent s'il vient du même monde, même écrit par une autre version du serveur (voir « Mettre à jour ») ; le dernier d'un monde fini est archivé dans `archives/`, jamais repris, à vider par l'opérateur ; les ordres de chaque partie y sont aussi enregistrés, dans `ordres/` (voir « Parties enregistrées ») | aucun instantané |
+| `--sauvegardes DOSSIER` ou `SAUVEGARDES` | Instantanés du monde, écrits régulièrement (`--instantanes-periode`), les plus récents gardés (`--instantanes-gardes`), et un dernier à l'arrêt demandé (SIGTERM, Ctrl+C) ; au démarrage, le serveur reprend le plus récent de la saison, même écrit par une version plus ancienne (voir « Mettre à jour ») ; le dernier d'un monde fini est archivé dans `archives/`, jamais repris, à vider par l'opérateur ; les ordres de chaque partie y sont aussi enregistrés, dans `ordres/` (voir « Parties enregistrées ») | aucun instantané |
 | `--instantanes-periode MINUTES` ou `LBDF_INSTANTANES_PERIODE` | Un instantané toutes les N minutes (de 1 à 1 440) | `5` |
 | `--instantanes-gardes N` ou `LBDF_INSTANTANES_GARDES` | Instantanés du monde gardés, les plus récents (de 1 à 1 000) ; l'archive d'un monde fini ne compte pas | `3` |
 | `--joueurs-max N` ou `LBDF_JOUEURS_MAX` | Joueurs connectés au plus ; au-delà, le handshake répond « serveur plein » ; `GET /etat` le donne (`joueurs_max`) | `0` : sans limite |
@@ -92,7 +94,7 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `--depart MS` | Essais : heure UTC du tick 0, en millisecondes depuis 1970 (midi, par exemple, pour y voir clair) | l'heure du démarrage ; ignorée à la reprise d'un instantané |
 | `--check` | Valide les mods et l'ordre des systèmes, puis sort | |
 | `--vitesse N` | Essais locaux seulement (écoute sur 127.0.0.1 ou ::1, sans `--sauvegardes`) : le temps va N fois plus vite (de 1 à 16) | `1` |
-| `--partie-gardee` | Avant une mise à jour : dit si ce serveur reprendrait la partie de `--sauvegardes`, puis sort, en échec s'il la remettrait à zéro ; n'écrit rien (voir « Mettre à jour ») | |
+| `--partie-gardee` | Avant une mise à jour : reprend la partie de `--sauvegardes` sans la jouer, puis sort, en échec si elle n'est pas gardée ; n'écrit rien (voir « Mettre à jour ») | |
 | `--banc INSTANTANE` | Banc d'essai : reprend cet instantané même s'il vient d'une autre saison (même format d'instantané, même catalogue, mêmes tiles), sans écrire d'instantané ; bilan des ticks au journal chaque minute | |
 | `--rejeu DOSSIER` | Rejoue une partie enregistrée, puis sort (voir « Parties enregistrées ») | |
 | `--determinism N` | Exécute N ticks d'un coup, affiche le hash d'état, puis sort | |
@@ -106,15 +108,25 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 
 Le monde avance en temps réel : le tick 0 est l'heure du démarrage, recalée à la reprise d'un instantané (le monde dort pendant l'arrêt). Pour jouer en local, le client se connecte avec `LBDF_WS=ws://127.0.0.1:7425` (voir le [README du client](https://github.com/labatailledefrance/beta1-client/blob/main/README.md)). Le déploiement en production (Kubernetes, chart Helm) est décrit dans [beta1-helm](https://github.com/labatailledefrance/beta1-helm/blob/main/README.md).
 
+### Administrer
+
+Le panneau d'administration montre les joueurs et les dépôts : exclure un joueur, changer un stock, libérer un régiment, écrire à tous. Il n'a pas de mot de passe : il n'écoute que la machine du serveur, et qui peut l'atteindre peut tout y faire. Sur Kubernetes, ouvrir `http://127.0.0.1:7426` après :
+
+```
+kubectl -n labatailledefrance port-forward statefulset/server 7426
+```
+
 ### Mettre à jour
 
-Une nouvelle version du serveur **reprend la partie en cours** si elle lit le même monde : même format d'instantané, même contenu (mods), mêmes tiles, même scénario et même saison. Sinon, la partie recommence à zéro et la précédente est archivée. Pour le savoir avant d'arrêter l'ancienne version, lancer la nouvelle sur le même dossier d'instantanés, avec les mêmes options :
+Une nouvelle version du serveur **reprend la partie en cours**, même écrite par une version plus ancienne. Le contenu peut avoir changé (un objet de plus, une valeur réglée) : chaque objet de `base` garde son numéro, écrit dans `mods/base/numeros.toml`. Les tiles, le scénario et la saison, eux, restent les mêmes.
+
+Si elle ne sait pas la reprendre, elle refuse de démarrer et dit pourquoi : la partie reste intacte, et l'ancienne version la reprend. Pour commencer une partie neuve, changer de saison. Pour le savoir avant d'arrêter l'ancienne version, lancer la nouvelle sur le même dossier d'instantanés, avec les mêmes options :
 
 ```
 beta1-server --partie-gardee --sauvegardes DOSSIER --tiles DOSSIER --saison NOM
 ```
 
-Elle sort en succès si la partie serait gardée, en échec avec la raison sinon, sans rien écrire.
+Elle reprend vraiment la partie, sans la jouer, et la compare à l'instantané. Elle sort en succès si tout y est, en échec avec la raison sinon, sans rien écrire.
 
 ## Télémétrie
 

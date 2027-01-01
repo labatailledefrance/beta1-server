@@ -1,7 +1,6 @@
 //! Bâtiments retouchés des fichiers au catalogue (B-02, G-06) : ceux d'un objet `surcharge_batiments`, ceux d'un
 //! scénario.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::batiment::perte;
@@ -12,13 +11,10 @@ use beta1_common::geodesie::Geo;
 use beta1_common::tile::codes::{BUILDING_NATURES, USAGES, code};
 
 use super::objets::{self, Objet, ZoneProjection};
-use super::{Erreurs, Lu, position};
+use super::{Erreurs, Objets, position};
 
 /// Surcharges des bâtiments des mods, par identifiant croissant.
-pub(super) fn compiler(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    erreurs: &mut Erreurs,
-) -> Vec<SurchargeBatiments> {
+pub(super) fn compiler(objets: &Objets, erreurs: &mut Erreurs) -> Vec<SurchargeBatiments> {
     let mut v = Vec::new();
     for ((_, id), lu) in objets {
         if let Objet::SurchargeBatiments(b) = &lu.objet {

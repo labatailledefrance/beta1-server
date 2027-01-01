@@ -1,0 +1,88 @@
+#:schema ../../../schema/objet.schema.json
+# Ce que font les zombies : morsure, bruit, lumière, obstacles.
+
+[tutoriel]
+scenario = "officiel"
+chapitre = "Combattre"
+ordre = 210
+titre = "Comprendre les zombies"
+
+[[tutoriel.etapes]]
+texte = "Seule la tête compte : un zombie touché au corps continue d'avancer."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "dessin/soldat", taille = 8, x = 16, y = 44 },
+  { nom = "z", image = "dessin/zombie", taille = 8, x = 88, y = 44, miroir = true, cles = [{ t = 2, x = 72 }, { t = 4.6, x = 52 }, { t = 5, rotation = -90, y = 52 }] },
+  { image = "dessin/explosion", taille = 4, x = 72, y = 46, opacite = 0, cles = [{ t = 2 }, { t = 2.2, opacite = 1 }, { t = 2.6, opacite = 0 }] },
+  { image = "dessin/explosion", taille = 4, x = 51, y = 33, opacite = 0, cles = [{ t = 4.4 }, { t = 4.6, opacite = 1 }, { t = 5, opacite = 0 }] },
+]
+traits = [
+  { de = [22, 44], a = [70, 47], couleur = "jaune", debut = 1.8, trace = 2, fin = 2.2 },
+  { de = [22, 43], a = [50, 35], couleur = "jaune", debut = 4.2, trace = 4.4, fin = 4.6 },
+]
+bulles = [{ sur = "z", texte = "Au corps : il avance", debut = 2.2, fin = 4.2 }, { sur = "z", texte = "À la tête : il tombe", debut = 5 }]
+
+[[tutoriel.etapes]]
+texte = "Un homme mordu devient un zombie en dix secondes. Ne les laissez pas approcher."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "dessin/zombie", taille = 8, x = 90, y = 46, miroir = true, cles = [{ t = 2, x = 56 }, { t = 7 }] },
+  { nom = "h", image = "dessin/soldat", taille = 8, x = 47, y = 46, cles = [{ t = 4.6 }, { t = 5, opacite = 0 }] },
+  { nom = "z", image = "dessin/zombie", taille = 8, x = 47, y = 46, opacite = 0, cles = [{ t = 4.6 }, { t = 5, opacite = 1 }] },
+  { image = "forme/barre", couleur = "zombie", taille = 16, hauteur = 4, x = 47, y = 66, opacite = 0, cles = [{ t = 2 }, { t = 2.3, opacite = 1 }, { t = 4.6, niveau = 1 }, { t = 5, opacite = 0 }] },
+]
+bulles = [{ sur = "h", texte = "Mordu", debut = 2.2, fin = 4.6 }, { sur = "z", texte = "Trop tard", debut = 5 }]
+
+[[tutoriel.etapes]]
+texte = "Le bruit les attire : tirs, moteurs, hélicoptères, explosions. Plus c'est fort, plus ils viennent de loin."
+fond = "ville"
+duree = 7
+acteurs = [
+  { image = "dessin/maison", taille = 13, x = 30, y = 34 },
+  { nom = "v", image = "unite/vbci", couleur = "ami", taille = 16, x = 10, y = 68, cles = [{ t = 7, x = 36 }] },
+  { image = "forme/cercle", couleur = "papier", taille = 20, hauteur = 30, x = 14, y = 68, opacite = 0, cles = [{ t = 0.5 }, { t = 0.8, opacite = 0.8 }, { t = 2.6, echelle = 4, opacite = 0 }] },
+  { image = "forme/cercle", couleur = "papier", taille = 20, hauteur = 30, x = 24, y = 68, opacite = 0, cles = [{ t = 3 }, { t = 3.3, opacite = 0.8 }, { t = 5.1, echelle = 4, opacite = 0 }] },
+  { image = "dessin/zombie", taille = 6, x = 76, y = 30, miroir = true, copies = [[10, -8], [18, 4]], cles = [{ t = 1.8 }, { t = 7, x = 56, y = 48 }] },
+]
+bulles = [{ sur = "v", texte = "Moteur", debut = 0.5, fin = 3 }]
+
+[[tutoriel.etapes]]
+texte = "La fumée les attire aussi, surtout sous le vent."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "dessin/maison", taille = 15, x = 18, y = 50 },
+  { image = "dessin/flamme", taille = 7, x = 18, y = 36, cles = [{ t = 1, echelle = 1.15 }, { t = 2, echelle = 1 }, { t = 3, echelle = 1.15 }, { t = 4, echelle = 1 }, { t = 5, echelle = 1.15 }, { t = 7, echelle = 1 }] },
+  { image = "dessin/fumee", taille = 10, x = 22, y = 26, opacite = 0.9, cles = [{ t = 3.5, x = 52, y = 14, echelle = 1.8, opacite = 0 }] },
+  { image = "dessin/fumee", taille = 10, x = 22, y = 26, opacite = 0, cles = [{ t = 2 }, { t = 2.3, opacite = 0.9 }, { t = 6, x = 56, y = 12, echelle = 1.8, opacite = 0 }] },
+  { nom = "vent", etiquette = "Vent", taille = 8, x = 42, y = 40 },
+  { image = "dessin/zombie", taille = 6, x = 96, y = 46, miroir = true, copies = [[6, 12], [-4, 20]], cles = [{ t = 1 }, { t = 7, x = 48, y = 56 }] },
+]
+traits = [{ de = [34, 47], a = [52, 47], fleche = true }]
+
+[[tutoriel.etapes]]
+texte = "La nuit, ils voient moins loin mais entendent aussi bien. Un éclairage les attire, et vous aide à viser."
+fond = "nuit"
+duree = 7
+acteurs = [
+  { image = "dessin/lune", taille = 7, x = 90, y = 14 },
+  { image = "forme/disque", couleur = "jaune", taille = 40, hauteur = 50, x = 26, y = 52, opacite = 0.22 },
+  { nom = "l", image = "construction/eclairage-perimetre", couleur = "jaune", taille = 13, x = 16, y = 34 },
+  { image = "dessin/soldat", taille = 6, x = 22, y = 62, copies = [[7, 5]] },
+  { image = "dessin/zombie", taille = 6, x = 96, y = 50, miroir = true, copies = [[-8, 12], [4, 18]], cles = [{ t = 1 }, { t = 6, x = 52 }, { t = 7 }] },
+]
+bulles = [{ sur = "l", cote = "droite", texte = "Éclairage de périmètre", debut = 0.5, fin = 3.5 }]
+
+[[tutoriel.etapes]]
+texte = "Contre un mur, ils s'entassent et finissent par passer. Ils ne vont pas en mer : une île nettoyée reste sûre."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "dessin/mur", taille = 12, hauteur = 30, x = 44, y = 54 },
+  { image = "dessin/soldat", taille = 7, x = 18, y = 56 },
+  { image = "dessin/zombie", taille = 7, x = 90, y = 62, miroir = true, cles = [{ t = 1.4, x = 54 }, { t = 7 }] },
+  { image = "dessin/zombie", taille = 7, x = 104, y = 62, miroir = true, cles = [{ t = 2.4, x = 61 }, { t = 3, x = 56, y = 48 }, { t = 7 }] },
+  { image = "dessin/zombie", taille = 7, x = 118, y = 62, miroir = true, cles = [{ t = 3.6, x = 68 }, { t = 4.2, x = 58, y = 42 }, { t = 4.8, x = 45, y = 32 }, { t = 5.4, x = 34, y = 56 }, { t = 6.4, x = 26 }] },
+]

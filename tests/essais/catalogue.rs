@@ -347,6 +347,72 @@ fn monuments_refuses() {
     refuse(&d, &["base"], "bâtiment 9 déjà dans « a »");
 }
 
+/// Les tutoriels du scénario officiel : ce que le serveur accepte, le client le lit, et les textes restent courts et
+/// simples.
+#[test]
+fn tutoriels_officiels() {
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    let tutoriels = base.affichage.tutoriels();
+    assert!(tutoriels.len() >= 20, "{} tutoriels", tutoriels.len());
+    let mut chapitres: Vec<&str> = Vec::new();
+    let mut ranges: Vec<_> = tutoriels.iter().collect();
+    ranges.sort_by_key(|t| t.ordre);
+    for t in ranges {
+        assert!(t.valide(), "{}", t.id);
+        assert_eq!(t.scenario, "officiel", "{}", t.id);
+        assert!((3..=6).contains(&t.etapes.len()), "{} : {} étapes", t.id, t.etapes.len());
+        if chapitres.last() != Some(&t.chapitre.as_str()) {
+            assert!(!chapitres.contains(&t.chapitre.as_str()), "{} : le chapitre « {} » est coupé", t.id, t.chapitre);
+            chapitres.push(&t.chapitre);
+        }
+        let etapes = t.etapes.iter();
+        let bulles = etapes.clone().flat_map(|e| e.bulles.iter().map(|b| &b.texte));
+        let etiquettes = etapes.clone().flat_map(|e| e.acteurs.iter().map(|a| &a.etiquette));
+        for texte in etapes.map(|e| &e.texte).chain(bulles).chain(etiquettes).chain([&t.titre, &t.chapitre]) {
+            assert!(!texte.contains(['—', '–', ';', '(']), "{} : « {texte} »", t.id);
+        }
+    }
+}
+
+const TUTORIEL: &str = "[tutoriel]
+scenario = \"essai\"
+chapitre = \"Premiers pas\"
+ordre = 1
+titre = \"Regarder\"
+
+[[tutoriel.etapes]]
+texte = \"Regardez.\"
+fond = \"herbe\"
+duree = 4
+acteurs = [{ image = \"dessin/soldat\", taille = 5, x = 50, y = 50 }]
+";
+
+/// Un tutoriel est de l'affichage : il ne change pas le hash d'état, donc pas la partie.
+#[test]
+fn tutoriels_hors_du_hash_et_refuses() {
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    ecrire(&d, "base/scenarios/essai.toml", SCENARIO);
+    ecrire(&d, "base/locales/fr/base.ftl", "zombie-ordinaire = Zombie\nscenario-essai = Essai\n");
+    let sans = charger(&d, &["base"]).unwrap();
+    ecrire(&d, "base/tutoriels/a.toml", TUTORIEL);
+    let avec = charger(&d, &["base"]).unwrap();
+    assert_eq!(avec.hash(), sans.hash());
+    assert_eq!((sans.affichage.tutoriels().len(), avec.affichage.tutoriels().len()), (0, 1));
+    for (de, a, attendu) in [
+        ("\"essai\"", "\"autre\"", "scenario : aucun scénario « autre »"),
+        ("dessin/soldat", "unite/licorne", "etapes[1] : aucun objet « unite/licorne »"),
+        ("Regardez.", "Pressez {touche:licorne}.", "etapes[1].texte « Pressez {touche:licorne}. »"),
+    ] {
+        assert_eq!(TUTORIEL.matches(de).count(), 1, "{de}");
+        ecrire(&d, "base/tutoriels/a.toml", &TUTORIEL.replace(de, a));
+        refuse(&d, &["base"], attendu);
+    }
+    ecrire(&d, "base/tutoriels/a.toml", TUTORIEL);
+    ecrire(&d, "base/tutoriels/b.toml", TUTORIEL);
+    refuse(&d, &["base"], "ordre 1 déjà pris par « a »");
+}
+
 /// Règles des bâtiments (B-02, A-06) : un mod sans elles n'en a pas ; un seul objet, aux seuils croissants.
 #[test]
 fn regles_des_batiments() {

@@ -152,6 +152,11 @@ pub struct Feu {
     pub tourelle: f32,
 }
 
+/// Munitions en 1/255 de la dotation, telles que le client les voit : zéro veut dire vide.
+pub fn part(munitions: u64, dotation: u32) -> u8 {
+    (munitions as f32 / dotation.max(1) as f32 * 255.0).ceil().clamp(0.0, 255.0) as u8
+}
+
 impl Feu {
     /// Armes approvisionnées de leurs dotations ; tourelle dans l'axe `cap`.
     pub fn new(dotations: impl IntoIterator<Item = [u32; MAX_MUNITIONS_ARME]>, cap: f32) -> Feu {
@@ -168,7 +173,7 @@ impl Feu {
     /// Munitions de ces armes de bord, en 1/255 de leurs dotations, telles que le client les voit ; `None` sans arme.
     pub fn jauge(&self, armes: &[ArmeDeBord]) -> Option<u8> {
         let dotation: u32 = armes.iter().map(|x| x.dotation.total()).sum();
-        (dotation > 0).then(|| (self.munitions() as f32 / dotation as f32 * 255.0).ceil().clamp(0.0, 255.0) as u8)
+        (dotation > 0).then(|| part(self.munitions(), dotation))
     }
     /// Tick du dernier coup ou contact, toutes armes.
     pub fn dernier(&self) -> u64 {

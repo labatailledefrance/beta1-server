@@ -59,6 +59,7 @@ mod styles;
 mod surcharges;
 mod trains;
 mod transport;
+mod tutoriels;
 mod vehicules;
 mod vue;
 pub use abri::Abri;
@@ -111,6 +112,7 @@ pub use trains::{Train, Voiture};
 pub use transport::{
     Cellule, Ejection, Elingue, Entretien, Heliportage, RavitailleurEnVol, Saut, SouteVehicules, Treuil,
 };
+pub use tutoriels::Tutoriel;
 pub use vehicules::{Blindage, Vehicule};
 pub use vue::VueDeNuit;
 
@@ -202,6 +204,8 @@ pub enum Objet {
     /// Identité et allure des civils (A-15) : un objet de ce genre au plus ; sans lui, on ne les voit pas dans les rues. De
     /// l'affichage : hors du hash d'état.
     Civils(Box<Civils>),
+    /// Tutoriel d'un scénario : des étapes animées, que le client joue en boucle. De l'affichage : hors du hash d'état.
+    Tutoriel(Tutoriel),
     /// Surcharge des constantes de marée là où FES2022 se trompe (A-11).
     SurchargeMaree(SurchargeMaree),
     /// Fleuve où les navires entrent depuis la mer (G-01).
@@ -265,6 +269,7 @@ impl Objet {
             Objet::Monument(_) => "monument",
             Objet::Mobilier(_) => "mobilier",
             Objet::Civils(_) => "civils",
+            Objet::Tutoriel(_) => "tutoriel",
             Objet::SurchargeMaree(_) => "surcharge_maree",
             Objet::Fleuve(_) => "fleuve",
             Objet::SurchargeBatiments(_) => "surcharge_batiments",
@@ -315,6 +320,7 @@ impl Objet {
             Objet::Monument(m) => m.verifier(erreurs),
             Objet::Mobilier(m) => m.verifier(erreurs),
             Objet::Civils(c) => c.verifier(erreurs),
+            Objet::Tutoriel(t) => t.verifier(erreurs),
             Objet::SurchargeMaree(s) => s.verifier(erreurs),
             Objet::Fleuve(f) => f.verifier(erreurs),
             Objet::SurchargeBatiments(b) => b.verifier("", erreurs),

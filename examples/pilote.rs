@@ -557,6 +557,11 @@ impl Monde {
             ServerMessage::Paroles { paroles } => {
                 paroles.iter().for_each(|p| println!("{} : {} {:?}", p.auteur, p.texte, p.lieu));
             }
+            ServerMessage::Verrous { verrous } => {
+                for v in &verrous {
+                    println!("{} régiment {} à {}, encore {} s", self.entete(), v.regiment, v.auteur, v.reste);
+                }
+            }
             ServerMessage::Epaves { epaves } => {
                 for e in &epaves {
                     println!("{} épave de l'aéronef {} ({})", self.entete(), e.numero, e.genre);

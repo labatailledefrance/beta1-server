@@ -3,7 +3,8 @@
 //! redonnent le même monde ([`rejeu`]) : comme le journal des transactions d'une base de données,
 //! qu'on rejoue sur sa dernière sauvegarde.
 //!
-//! **Entrées** : les ordres et les votes des joueurs, les votants connectés, les prévisions météo.
+//! **Entrées** : les ordres et les votes des joueurs, les votants connectés, les prévisions météo, les stocks changés par
+//! l'administrateur.
 //! Ce que la simulation décide elle-même (réflexes compris) n'y est pas : le rejeu le refait.
 //! **Repères** : le hash d'état aux ticks où la partie l'a calculé (ceux des instantanés) ; le
 //! rejeu doit les retrouver.
@@ -31,6 +32,7 @@ use crate::app::{Phase, Tick};
 use crate::commandement::OrdreRecu;
 use crate::determinisme::{Hachage, StateHash, hache_a_ce_tick};
 use crate::dissuasion::{Connectes, RequeteRecue};
+use crate::logistique::AjustementStock;
 use crate::meteo::{Horloge, Meteo};
 use crate::sauvegarde::{self, Entete, Instantanes};
 
@@ -150,6 +152,7 @@ fn noter(
     mut ordres: MessageReader<OrdreRecu>,
     mut requetes: MessageReader<RequeteRecue>,
     mut connectes: MessageReader<Connectes>,
+    mut ajustements: MessageReader<AjustementStock>,
 ) {
     let mut liste = Vec::new();
     if meteo.is_changed() {
@@ -163,6 +166,7 @@ fn noter(
     for r in requetes.read() {
         liste.push(Entree::Requete { origine: r.origine, votant: e.numero(&r.ip), requete: r.requete.clone() });
     }
+    liste.extend(ajustements.read().copied().map(Entree::Ajustement));
     if !liste.is_empty() {
         e.confier(Bloc::Entrees { tick: tick.0, liste });
     }

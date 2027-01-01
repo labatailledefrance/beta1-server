@@ -2,22 +2,22 @@
 //! à un tick de la seconde où rien d'autre ne pèse ([`horaire::INSTANTANE`]), la simulation relève son état ([`Etat`])
 //! et un thread l'écrit sur disque, comme la sauvegarde d'une base de données en production.
 //!
-//! **En-tête** ([`Entete`]) : hash du catalogue, publication de tiles, scénario, saison, version
+//! **En-tête** ([`Entete`]) : hash et numérotation du catalogue, publication de tiles, scénario, saison, version
 //! du serveur, tick, hash d'état. Un instantané ne se reprend que dans le même
-//! monde : même format ([`FORMAT`]), même catalogue (un mod changé change le jeu), mêmes tiles,
-//! même scénario, et même **saison** ([`Saison`]) : l'administrateur la change pour finir la partie
-//! sans rien changer d'autre (H-07). Le reste est refusé, avec sa raison. Une mise à jour du
-//! serveur qui ne change rien de cela garde la partie (H-01) ; il n'y a pas de migration : ce
-//! qu'un domaine garde autrement change le format.
+//! monde : mêmes tiles, même scénario, catalogue **compatible** ([`Numerotation`] : chaque numéro y désigne le même
+//! objet, de même structure ; les réglages et les textes changent, des objets s'ajoutent) et même **saison** ([`Saison`]) :
+//! l'administrateur la change pour finir la partie sans rien changer d'autre (H-07). Le reste est refusé, avec sa raison.
+//!
+//! **Mise à jour** (H-01) : elle garde la partie. Un instantané d'un format plus ancien passe par les
+//! [`migrations`] ; un serveur qui ne peut pas reprendre la partie de sa saison **ne démarre pas** ([`verifier_neuve`]), au
+//! lieu d'en commencer une autre par-dessus.
 //!
 //! **Écriture** : fichier temporaire, `fsync`, renommage, `fsync` du dossier :
 //! un arrêt brutal laisse l'instantané précédent intact, jamais un fichier à
-//! moitié écrit. Les derniers **de ce monde** sont gardés ([`GARDES`] par défaut). D'un autre
-//! monde (une partie finie, H-07), le plus récent est **archivé** dans le dossier
-//! [`ARCHIVES`], jamais repris (corpus pour le rejeu), et les autres supprimés : un
-//! monde précédent plus avancé passerait sinon devant le monde en cours au tri par
-//! tick. Le ménage des archives revient à l'opérateur. Une somme BLAKE3 du contenu
-//! est vérifiée à la lecture.
+//! moitié écrit. Les derniers **de ce monde** sont gardés ([`GARDES`] par défaut), les plus anciens effacés. Rien
+//! d'autre ne s'efface : ce qui n'est pas de cette version de ce monde (une partie finie, H-07 ; un instantané d'avant une
+//! mise à jour ; un fichier illisible) est **archivé** dans le dossier [`ARCHIVES`], jamais repris. Le ménage des archives
+//! revient à l'opérateur. Une somme BLAKE3 du contenu est vérifiée à la lecture.
 //!
 //! À l'arrêt demandé ([`crate::arret`]), un dernier instantané est écrit avant de quitter
 //! ([`dernier`]).
@@ -27,11 +27,12 @@
 //! (itinéraires, champs de poursuite, chargement des tiles) ne sont pas gardés : ils sont
 //! relancés à la reprise.
 
+pub mod migrations;
 pub mod reprise;
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, OnceLock};
 
 use bevy::ecs::message::signal_message_update_system;
 use bevy::prelude::*;
@@ -40,6 +41,7 @@ use crossbeam_channel::{Sender, TrySendError, bounded};
 use beta1_common::codec::{Invalid, Reader, Writer};
 
 use crate::app::{Monde, ScenarioEnCours, Tick, a_son_tour};
+use crate::catalogue::numerotation::Numerotation;
 use crate::catalogue::{Catalogue, Scenario};
 use crate::determinisme::{Hachage, StateHash, hacher};
 use crate::etat::Etat;
@@ -55,12 +57,11 @@ pub const GARDES: usize = 3;
 pub const ARCHIVES: &str = "archives";
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
-/// Version du format ; une autre version n'est pas reprise. À changer avec toute section de l'état
-/// ([`crate::etat`]) qui s'écrit ou se lit autrement : une mise à jour reprend la partie en cours
-/// tant que le format est le même.
-pub const FORMAT: u32 = 99;
+/// Version du format. À changer avec toute section de l'état ([`crate::etat`]) qui apparaît, disparaît ou s'écrit
+/// autrement, en écrivant la migration qui y mène ([`migrations`]).
+pub const FORMAT: u32 = 100;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
-const OCTETS_ENTETE: u64 = 64 * 1024;
+const OCTETS_ENTETE: u64 = 1024 * 1024;
 
 /// Saison de la partie (H-07), un nom au choix de l'administrateur (`--saison`) : la changer remet le
 /// monde à zéro, comme un autre scénario ; redémarrer sans la changer reprend la partie.
@@ -112,10 +113,12 @@ pub struct Entete {
     /// Heure UTC du tick 0 (ms) de la partie, pour mémoire : la reprise la recale
     /// ([`Horloge::reprise`]).
     pub depart: i64,
+    /// L'objet de chaque numéro du catalogue ; vide si elle n'a pas été écrite ([`encoder`] l'écrit à part).
+    pub numerotation: Arc<Numerotation>,
 }
 
 impl Entete {
-    /// Écrit l'en-tête.
+    /// Écrit l'en-tête, sans la numérotation.
     pub fn ecrire(&self, w: &mut Writer) {
         w.bytes(&self.catalogue);
         w.bytes(&self.affichage);
@@ -140,18 +143,12 @@ impl Entete {
             tick: r.u64()?,
             hash: r.u64()?,
             depart: r.i64()?,
+            numerotation: Arc::default(),
         })
     }
 
     /// L'instantané est-il de ce monde ? Sinon, pourquoi.
     pub fn reprendre_dans(&self, attendu: &Entete) -> Result<(), String> {
-        if self.catalogue != attendu.catalogue {
-            return Err(format!(
-                "catalogue {} (en cours : {})",
-                blake3::Hash::from(self.catalogue),
-                blake3::Hash::from(attendu.catalogue)
-            ));
-        }
         if self.publication != attendu.publication {
             return Err(format!("tiles {} (en cours : {})", self.publication, attendu.publication));
         }
@@ -161,7 +158,26 @@ impl Entete {
         if self.saison != attendu.saison {
             return Err(format!("saison « {} » (en cours : « {} »)", self.saison, attendu.saison));
         }
-        Ok(())
+        self.catalogue_compatible(attendu)
+    }
+
+    /// Les numéros de l'état désignent-ils les mêmes objets dans le catalogue `attendu` ?
+    fn catalogue_compatible(&self, attendu: &Entete) -> Result<(), String> {
+        if self.catalogue == attendu.catalogue {
+            return Ok(());
+        }
+        let hash = blake3::Hash::from(self.catalogue).to_hex();
+        if !self.numerotation.est_vide() {
+            return self
+                .numerotation
+                .reprise_dans(&attendu.numerotation)
+                .map_err(|e| format!("catalogue {hash} : {e}"));
+        }
+        let connu = hash.as_str() == migrations::CATALOGUE_99;
+        if connu && attendu.numerotation.empreinte() == migrations::NUMEROTATION_99 {
+            return Ok(());
+        }
+        Err(format!("catalogue {hash} (en cours : {}), sans numérotation", blake3::Hash::from(attendu.catalogue)))
     }
 
     /// Banc d'essai (`--banc`) : le même monde (catalogue, tiles, scénario), mais d'une saison
@@ -171,7 +187,7 @@ impl Entete {
     }
 }
 
-/// Encode un instantané : magique, format, en-tête, somme BLAKE3 et longueur du contenu, contenu.
+/// Encode un instantané : magique, format, en-tête, numérotation, somme BLAKE3 et longueur du contenu, contenu.
 pub fn encoder(e: &Entete, etat: &Etat) -> Vec<u8> {
     let mut corps = Writer::default();
     etat.ecrire(&mut corps);
@@ -179,6 +195,7 @@ pub fn encoder(e: &Entete, etat: &Etat) -> Vec<u8> {
     w.bytes(&MAGIQUE);
     w.u32(FORMAT);
     e.ecrire(&mut w);
+    e.numerotation.ecrire(&mut w);
     w.bytes(blake3::hash(&corps.buf).as_bytes());
     w.u64(corps.buf.len() as u64);
     w.bytes(&corps.buf);
@@ -187,25 +204,30 @@ pub fn encoder(e: &Entete, etat: &Etat) -> Vec<u8> {
 
 /// Lit l'en-tête seul (sans vérifier le contenu).
 pub fn lire_entete(octets: &[u8]) -> Result<Entete, String> {
-    lire_debut(&mut Reader::new(octets))
+    lire_debut(&mut Reader::new(octets)).map(|(_, e)| e)
 }
 
-fn lire_debut(r: &mut Reader) -> Result<Entete, String> {
+/// Lit le format et l'en-tête.
+fn lire_debut(r: &mut Reader) -> Result<(u32, Entete), String> {
     let invalide = |_| "en-tête illisible".to_owned();
     if r.bytes::<8>().map_err(invalide)? != MAGIQUE {
         return Err("pas un instantané".into());
     }
     let format = r.u32().map_err(invalide)?;
-    if format != FORMAT {
-        return Err(format!("format {format} (attendu : {FORMAT})"));
+    if !(migrations::PREMIER..=FORMAT).contains(&format) {
+        return Err(format!("format {format} (repris : {} à {FORMAT})", migrations::PREMIER));
     }
-    Entete::lire(r).map_err(invalide)
+    let mut e = Entete::lire(r).map_err(invalide)?;
+    if format >= 100 {
+        e.numerotation = Arc::new(Numerotation::lire(r).map_err(invalide)?);
+    }
+    Ok((format, e))
 }
 
-/// Décode un instantané entier ; vérifie la somme du contenu.
+/// Décode un instantané entier, mené au format du jour ; vérifie la somme du contenu.
 pub fn decoder(octets: &[u8]) -> Result<(Entete, Etat), String> {
     let mut r = Reader::new(octets);
-    let e = lire_debut(&mut r)?;
+    let (format, e) = lire_debut(&mut r)?;
     let illisible = |_: Invalid| "contenu illisible".to_owned();
     let somme: [u8; 32] = r.bytes().map_err(illisible)?;
     let n = usize::try_from(r.u64().map_err(illisible)?).map_err(|_| "contenu illisible".to_owned())?;
@@ -215,8 +237,9 @@ pub fn decoder(octets: &[u8]) -> Result<(Entete, Etat), String> {
         return Err("somme du contenu fausse".into());
     }
     let mut c = Reader::new(corps);
-    let etat = Etat::lire(&mut c).map_err(illisible)?;
+    let mut etat = Etat::lire(&mut c).map_err(illisible)?;
     c.finish().map_err(illisible)?;
+    migrations::migrer(&mut etat, format)?;
     Ok((e, etat))
 }
 
@@ -264,19 +287,20 @@ fn format_du_fichier(chemin: &Path) -> Option<u32> {
 fn archiver(dossier: &Path, fichier: &Path, nom: &str) -> std::io::Result<()> {
     let a = dossier.join(ARCHIVES);
     std::fs::create_dir_all(&a)?;
-    std::fs::rename(fichier, a.join(nom))?;
+    // Une archive n'en remplace jamais une autre.
+    let libre = |n: &String| !a.join(n).exists();
+    let nom =
+        std::iter::once(nom.to_owned()).chain((2..).map(|k| format!("{k}-{nom}"))).find(libre).unwrap_or_default();
+    std::fs::rename(fichier, a.join(&nom))?;
     std::fs::File::open(&a)?.sync_all()?;
-    info!("instantané d'une partie finie archivé : {ARCHIVES}/{nom}");
+    info!("instantané archivé : {ARCHIVES}/{nom}");
     Ok(())
 }
 
 /// Écrit l'instantané `e` (`octets`, son encodage) dans `dossier` sans jamais laisser de
-/// fichier à moitié écrit, puis ne garde que les `gardes` plus récents de son monde. D'un
-/// autre monde, le plus récent est archivé ([`ARCHIVES`], nommé par son tick et son hash
-/// d'état) et les autres supprimés. D'un autre **format**, dont l'en-tête ne se lit plus, le
-/// plus récent de chaque format est archivé aussi, sous son nom et son format : une mise à jour
-/// du serveur qui change le format finit un monde comme une autre (H-07). Un fichier qui n'est
-/// pas un instantané est supprimé.
+/// fichier à moitié écrit, puis ne garde que les `gardes_max` plus récents de son monde, lui compris. Seuls les plus
+/// anciens **de la même version** s'effacent ; tout le reste est archivé ([`ARCHIVES`]) : un autre monde, un instantané
+/// d'avant une mise à jour, un plus avancé que lui (d'une partie remontée à un instantané plus ancien), un illisible.
 pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8], gardes_max: usize) -> std::io::Result<()> {
     use std::io::Write;
     let nom = nom(e.tick);
@@ -289,28 +313,27 @@ pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8], gardes_max: usize) -> s
     }
     std::fs::rename(&tmp, dossier.join(&nom))?;
     std::fs::File::open(dossier)?.sync_all()?;
-    let mut gardes = 0;
-    // Un instantané archivé de chaque monde fini : le plus récent.
-    let mut finis: Vec<Entete> = Vec::new();
-    let mut formats: std::collections::BTreeSet<u32> = Default::default();
-    for f in instantanes(dossier) {
-        if let Some(x) = format_du_fichier(&f).filter(|x| *x != FORMAT) {
-            if formats.insert(x) {
-                let tronc = f.file_stem().and_then(|n| n.to_str()).unwrap_or("monde").to_owned();
-                archiver(dossier, &f, &format!("{tronc}-format{x}.lbdf"))?;
-            } else {
-                std::fs::remove_file(f)?;
+    let mut gardes = 1;
+    for f in instantanes(dossier).into_iter().filter(|f| !f.ends_with(&nom)) {
+        let tronc = f.file_stem().and_then(|n| n.to_str()).unwrap_or("monde");
+        let format = format_du_fichier(&f);
+        let archive = match (entete_du_fichier(&f), format) {
+            (Ok(x), _) if x.tick < e.tick && x.reprendre_dans(e).is_ok() => {
+                if gardes < gardes_max {
+                    gardes += 1;
+                    continue;
+                }
+                if format == Some(FORMAT) && x.catalogue == e.catalogue {
+                    std::fs::remove_file(&f)?;
+                    continue;
+                }
+                format!("{tronc}-{:016x}.lbdf", x.hash)
             }
-            continue;
-        }
-        match entete_du_fichier(&f) {
-            Ok(x) if x.reprendre_dans(e).is_ok() && gardes < gardes_max.max(1) => gardes += 1,
-            Ok(x) if x.reprendre_dans(e).is_err() && !finis.iter().any(|y| x.reprendre_dans(y).is_ok()) => {
-                archiver(dossier, &f, &format!("monde-{:016}-{:016x}.lbdf", x.tick, x.hash))?;
-                finis.push(x);
-            }
-            _ => std::fs::remove_file(f)?,
-        }
+            (Ok(x), _) => format!("{tronc}-{:016x}.lbdf", x.hash),
+            (Err(_), Some(format)) => format!("{tronc}-format{format}.lbdf"),
+            (Err(_), None) => format!("{tronc}-illisible.lbdf"),
+        };
+        archiver(dossier, &f, &archive)?;
     }
     Ok(())
 }
@@ -342,6 +365,7 @@ fn entete(
         tick: 0,
         hash: 0,
         depart: 0,
+        numerotation: catalogue.numerotation.clone(),
     }
 }
 
@@ -479,13 +503,31 @@ pub fn pour_le_banc(fichier: &Path, attendu: &Entete) -> Result<reprise::Reprise
     Ok(reprise::Reprise { entete, etat })
 }
 
-/// La partie de `dossier` serait-elle gardée par ce serveur ? Le tick où elle reprendrait, `None` s'il n'y a
-/// aucun instantané ; sinon, pourquoi le plus récent serait écarté. Ne change rien au dossier.
-pub fn partie_gardee(dossier: &Path, attendu: &Entete) -> Result<Option<u64>, String> {
+/// Une partie neuve peut-elle commencer dans `dossier`, où aucun instantané ne se reprend ? Oui s'il n'y en a que d'autres
+/// saisons ; sinon elle remplacerait la partie de cette saison, et l'administrateur doit d'abord en décider.
+pub fn verifier_neuve(dossier: &Path, attendu: &Entete) -> Result<(), String> {
+    for f in instantanes(dossier) {
+        let raison = match entete_du_fichier(&f) {
+            Ok(e) if e.saison != attendu.saison => continue,
+            Ok(e) => e.reprendre_dans(attendu).err().unwrap_or_else(|| "contenu illisible".to_owned()),
+            Err(e) => e,
+        };
+        return Err(format!(
+            "la partie de la saison « {} » ne se reprend pas ({} : {raison}). Pour en commencer une autre, changer de saison (--saison) ou vider ce dossier",
+            attendu.saison,
+            f.display()
+        ));
+    }
+    Ok(())
+}
+
+/// L'instantané que ce serveur reprendrait dans `dossier`, `None` s'il n'y en a aucun ; sinon, pourquoi le plus récent
+/// serait écarté. Ne change rien au dossier. Reste à l'essayer ([`reprise::essayer`]).
+pub fn partie_gardee(dossier: &Path, attendu: &Entete) -> Result<Option<reprise::Reprise>, String> {
     let (reprise, ecartes) = le_plus_recent(dossier, attendu);
     match ecartes.into_iter().next() {
         Some(raison) => Err(raison),
-        None => Ok(reprise.map(|r| r.entete.tick)),
+        None => Ok(reprise),
     }
 }
 

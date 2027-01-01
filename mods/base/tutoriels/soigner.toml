@@ -1,0 +1,64 @@
+#:schema ../../../schema/objet.schema.json
+# Blessés, malades, fatigue.
+
+[tutoriel]
+scenario = "officiel"
+chapitre = "Rebâtir le pays"
+ordre = 420
+titre = "Soigner vos hommes"
+
+[[tutoriel.etapes]]
+texte = "Un blessé grave meurt s'il n'est pas opéré à temps. Un infirmier près de lui fait gagner du temps."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { nom = "b", image = "dessin/soldat", taille = 8, x = 50, y = 52, rotation = -90 },
+  { image = "forme/barre", couleur = "zombie", taille = 22, hauteur = 4, x = 50, y = 66, niveau = 1, cles = [{ t = 3, niveau = 0.4 }, { t = 7, niveau = 0.3 }] },
+  { image = "unite/infirmier", couleur = "vegetal", etiquette = "Infirmier", taille = 14, x = 112, y = 44, cles = [{ t = 1 }, { t = 3, x = 70 }] },
+  { image = "dessin/croix", taille = 5, x = 60, y = 38, opacite = 0, cles = [{ t = 3.2 }, { t = 3.6, opacite = 1 }] },
+]
+bulles = [{ sur = "b", texte = "Blessé grave", debut = 0.3, fin = 2.8 }]
+
+[[tutoriel.etapes]]
+texte = "Transportez-le vite : hélicoptère ou véhicule, jusqu'à un hôpital de campagne ou un hôpital tenu."
+fond = "herbe"
+duree = 8
+acteurs = [
+  { image = "dessin/soldat", taille = 6, x = 16, y = 62, rotation = -90, cles = [{ t = 2 }, { t = 2.4, opacite = 0 }] },
+  { image = "aeronef/caracal", couleur = "ami", taille = 16, x = 42, y = 20, cles = [{ t = 1.6, x = 18, y = 50 }, { t = 2.8 }, { t = 6, x = 66, y = 46 }] },
+  { nom = "h", image = "dessin/hopital", etiquette = "Hôpital", taille = 20, x = 84, y = 38 },
+]
+bulles = [{ sur = "h", texte = "Opéré", debut = 6.4 }]
+
+[[tutoriel.etapes]]
+texte = "Les corps, les eaux usées, le froid et la faim rendent malade. Les médicaments soignent."
+fond = "herbe"
+duree = 6
+acteurs = [
+  { image = "dessin/corps", etiquette = "Corps", taille = 11, x = 16, y = 30 },
+  { image = "dessin/goutte", etiquette = "Eaux usées", taille = 6, x = 38, y = 30 },
+  { image = "dessin/nuage", etiquette = "Froid", taille = 11, x = 60, y = 30 },
+  { etiquette = "Faim", taille = 10, x = 80, y = 34 },
+  { nom = "s", image = "dessin/soldat", taille = 9, x = 48, y = 70 },
+  { image = "dessin/croix", taille = 7, x = 62, y = 66, opacite = 0, cles = [{ t = 3.4 }, { t = 3.8, opacite = 1 }] },
+]
+traits = [
+  { de = [20, 42], a = [41, 60], couleur = "zombie", fleche = true, debut = 0.6, trace = 1.2, fin = 3.4 },
+  { de = [39, 44], a = [45, 56], couleur = "zombie", fleche = true, debut = 0.9, trace = 1.5, fin = 3.4 },
+  { de = [58, 42], a = [51, 56], couleur = "zombie", fleche = true, debut = 1.2, trace = 1.8, fin = 3.4 },
+  { de = [77, 40], a = [55, 60], couleur = "zombie", fleche = true, debut = 1.5, trace = 2.1, fin = 3.4 },
+]
+bulles = [{ sur = "s", cote = "gauche", texte = "Malade", debut = 2.2, fin = 3.6 }, { sur = "s", cote = "gauche", texte = "Soigné", debut = 4 }]
+
+[[tutoriel.etapes]]
+texte = "Le combat use les hommes. Relevez-les : au repos, en lieu sûr, l'usure baisse."
+fond = "herbe"
+duree = 8
+acteurs = [
+  { image = "construction/tente", couleur = "ami", etiquette = "Repos", taille = 15, x = 16, y = 36 },
+  { nom = "a", image = "dessin/soldat", taille = 7, x = 72, y = 52, cles = [{ t = 2.6 }, { t = 4.4, x = 30, y = 58 }] },
+  { image = "forme/barre", couleur = "zombie", taille = 16, hauteur = 4, x = 72, y = 38, niveau = 0.3, cles = [{ t = 2.4, niveau = 0.9 }, { t = 2.6 }, { t = 4.4, x = 30, y = 44 }, { t = 7.6, niveau = 0.2 }] },
+  { image = "dessin/soldat", taille = 7, x = 30, y = 74, cles = [{ t = 2.6 }, { t = 4.4, x = 72, y = 54 }] },
+  { image = "dessin/zombie", taille = 7, x = 94, y = 50, miroir = true, cles = [{ t = 4, x = 88 }, { t = 8, x = 94 }] },
+]
+bulles = [{ sur = "a", cote = "gauche", texte = "Usé", debut = 1.4, fin = 2.6 }]

@@ -36,6 +36,8 @@
 //! - **Conteneurs** ([`conteneurs`]) : des palettes de plusieurs ressources, portées ensemble par
 //!   un camion à bras.
 //!
+//! - **Ajustements** ([`ajustements`]) : ce que l'administrateur change d'un stock.
+//!
 //! Viendra la production (A-09).
 
 use std::collections::BTreeMap;
@@ -54,6 +56,7 @@ use crate::etat::Inscrire;
 use crate::lieux::Lieux;
 use crate::unites::{Etape, EtapeAppro, EtapeRavitaillement, EtapeTravail, Mobile, Ordre, Unite};
 
+pub mod ajustements;
 mod batis;
 pub mod chantiers;
 pub mod conteneurs;
@@ -68,6 +71,7 @@ pub mod traitement;
 pub mod travail;
 mod vues;
 
+pub use ajustements::AjustementStock;
 pub use conteneurs::Conteneur;
 pub use emballage::{Emballe, Parts};
 pub use fret_servi::{DemandeDeFret, LivraisonDeFret};
@@ -455,10 +459,17 @@ impl Plugin for LogistiquePlugin {
             .add_message::<StocksDeLieu>()
             .add_message::<StocksDeSoute>()
             .add_message::<StocksDeConstruction>()
+            .add_message::<AjustementStock>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(
                 FixedUpdate,
-                (ouverture::ouvrir_soutes, ouverture::suivre_navires, ouverture::ouvrir_lieux, deposer_fret)
+                (
+                    ouverture::ouvrir_soutes,
+                    ouverture::suivre_navires,
+                    ouverture::ouvrir_lieux,
+                    deposer_fret,
+                    ajustements::ajuster,
+                )
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(DepotsPrets)

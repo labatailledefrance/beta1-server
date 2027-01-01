@@ -1,0 +1,59 @@
+#:schema ../../../schema/objet.schema.json
+# Ports, gares, bases, centrales : les occuper pour les ouvrir.
+
+[tutoriel]
+scenario = "officiel"
+chapitre = "Rebâtir le pays"
+ordre = 410
+titre = "Occuper les lieux utiles"
+
+[[tutoriel.etapes]]
+texte = "Un port, une gare ou une centrale ne marche que si la bonne troupe l'occupe."
+fond = "ville"
+duree = 6
+acteurs = [
+  { nom = "g", image = "dessin/gare", taille = 20, x = 54, y = 32 },
+  { image = "dessin/soldat", taille = 6, x = 6, y = 48, copies = [[6, 4], [12, 0], [3, 12], [9, 13]], cles = [{ t = 3.4, x = 48, y = 38 }, { t = 3.8, opacite = 0 }] },
+  { image = "dessin/coche", taille = 9, x = 70, y = 18, opacite = 0, cles = [{ t = 3.9 }, { t = 4.3, opacite = 1 }] },
+]
+bulles = [{ sur = "g", texte = "Fermée", debut = 0.3, fin = 3.6 }, { sur = "g", texte = "Ouverte", debut = 4 }]
+
+[[tutoriel.etapes]]
+texte = "Le génie tient presque tout avec 10 hommes. Il en faut 100 pour une base aérienne, un aéroport ou une centrale nucléaire."
+fond = "herbe"
+duree = 6
+acteurs = [
+  { image = "unite/sapeur", couleur = "cuivre", etiquette = "Génie", taille = 16, x = 18, y = 46 },
+  { image = "dessin/usine", etiquette = "10 hommes", taille = 16, x = 52, y = 26 },
+  { image = "dessin/hopital", etiquette = "10 hommes", taille = 15, x = 82, y = 26 },
+  { image = "aeronef/a400m", couleur = "ami", etiquette = "100 hommes", taille = 16, x = 52, y = 66 },
+  { image = "dessin/centrale", etiquette = "100 hommes", taille = 16, x = 82, y = 64 },
+]
+traits = [
+  { de = [28, 42], a = [42, 30], couleur = "cuivre", fleche = true, debut = 0.6, trace = 1.2 },
+  { de = [28, 50], a = [42, 62], couleur = "cuivre", fleche = true, debut = 2, trace = 2.6 },
+]
+
+[[tutoriel.etapes]]
+texte = "Deux exceptions. Une gare veut 10 hommes du régiment de chemin de fer. Un port veut la brigade portuaire."
+fond = "cote"
+duree = 6
+acteurs = [
+  { image = "dessin/gare", etiquette = "Chemin de fer : 10", taille = 18, x = 82, y = 30 },
+  { image = "symbole/train", couleur = "ami", taille = 8, x = 66, y = 32 },
+  { image = "dessin/grue", etiquette = "Grand port : 100", taille = 15, x = 54, y = 66 },
+  { image = "symbole/navire", couleur = "ami", taille = 8, x = 30, y = 66 },
+  { nom = "p", image = "navire/ferry", couleur = "papier", etiquette = "Petit port : 10", taille = 13, x = 24, y = 28 },
+]
+
+[[tutoriel.etapes]]
+texte = "Si vos hommes partent ou meurent, le lieu ferme. Laissez toujours l'effectif demandé."
+fond = "ville"
+duree = 7
+acteurs = [
+  { nom = "u", image = "dessin/usine", taille = 20, x = 50, y = 34 },
+  { etiquette = "10 sur 10", taille = 10, x = 50, y = 52, cles = [{ t = 2.6 }, { t = 2.9, opacite = 0 }] },
+  { etiquette = "7 sur 10", taille = 10, x = 50, y = 52, opacite = 0, cles = [{ t = 2.9 }, { t = 3.2, opacite = 1 }] },
+  { image = "dessin/soldat", taille = 6, x = 42, y = 44, opacite = 0, copies = [[7, 2], [14, -1]], cles = [{ t = 1.4 }, { t = 1.7, opacite = 1 }, { t = 6, x = 100, y = 58 }] },
+]
+bulles = [{ sur = "u", texte = "Ouverte", debut = 0.3, fin = 2.7 }, { sur = "u", texte = "Fermée", debut = 3 }]

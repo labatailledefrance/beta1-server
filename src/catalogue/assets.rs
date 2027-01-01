@@ -2,17 +2,15 @@
 //! pas, il s'assure que chaque modèle, personnage, icône ou son que les données citent existe : une faute de frappe se
 //! voit au démarrage, pas à l'écran d'un joueur.
 
-use std::collections::BTreeMap;
-
 use beta1_common::asset::{Place, variante};
 use beta1_mods::assets::{self, Repertoire};
 use beta1_mods::manifeste::Mod;
 
 use super::objets::{Objet, Siege};
-use super::{Erreurs, Lu, apparence};
+use super::{Erreurs, Objets, apparence};
 
 /// Lit les assets des mods, dans leur ordre, puis cherche parmi eux tous ceux que les objets citent.
-pub(super) fn verifier(ordre: &[Mod], objets: &BTreeMap<(&'static str, String), Lu>, erreurs: &mut Erreurs) {
+pub(super) fn verifier(ordre: &[Mod], objets: &Objets, erreurs: &mut Erreurs) {
     let mut repertoire = Repertoire::default();
     let mut fautes = Vec::new();
     for m in ordre {

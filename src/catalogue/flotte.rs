@@ -7,7 +7,7 @@ use beta1_common::catalogue::cap_scenario;
 use super::scenario::quantites;
 use super::{
     Echelon, Erreurs, FormationInitiale, GroupeInitial, IdNavire, IdUnite, NavireInitial, TypeFormation, TypeNavire,
-    TypeRessource, TypeUnite, objets, position,
+    TypeRessource, TypeUnite, numero, objets, position,
 };
 
 /// Navires du scénario `s`, dans l'ordre, et le nom de chacun (vide s'il n'en a pas) ; un navire de type
@@ -23,7 +23,7 @@ pub(super) fn compiler<'a>(
     let mut noms: Vec<&str> = Vec::with_capacity(s.navires.len());
     let mut groupes: Vec<&str> = Vec::new();
     for (k, n) in s.navires.iter().enumerate() {
-        let Ok(i) = navires.binary_search_by(|t| t.id.as_str().cmp(&n.genre)) else {
+        let Some(i) = numero(navires, |x| &x.id, &n.genre) else {
             erreurs.ajouter(chemin, format!("navires[{k}] : aucun navire « {} »", n.genre));
             continue;
         };

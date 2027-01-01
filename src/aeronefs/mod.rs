@@ -521,6 +521,7 @@ impl Plugin for AeronefsPlugin {
             .add_systems(
                 FixedUpdate,
                 (
+                    soute::rayer_disparus,
                     soute::embarquer,
                     soute::debarquer,
                     soute::debarquer_un,

@@ -1,0 +1,83 @@
+#:schema ../../../schema/objet.schema.json
+# Choisir des unités et leur donner des ordres.
+
+[tutoriel]
+scenario = "officiel"
+chapitre = "Premiers pas"
+ordre = 30
+titre = "Choisir et commander"
+
+[[tutoriel.etapes]]
+texte = "Cliquez sur une unité pour la choisir."
+fond = "herbe"
+duree = 5
+acteurs = [
+  { image = "forme/cercle", couleur = "papier", taille = 9, hauteur = 8, x = 50, y = 55, opacite = 0, cles = [{ t = 1.6 }, { t = 1.8, opacite = 1 }] },
+  { nom = "s", image = "dessin/soldat", taille = 7, x = 50, y = 44 },
+  { image = "dessin/soldat", taille = 7, x = 32, y = 38, copies = [[36, 4]] },
+  { image = "dessin/arbre", taille = 10, x = 16, y = 30, copies = [[70, 36], [8, 42], [62, -8]] },
+]
+curseur = [{ t = 0, x = 70, y = 82 }, { t = 1.6, x = 51, y = 46, geste = "clic" }]
+
+[[tutoriel.etapes]]
+texte = "{touche:maj} et clic : ajouter une unité, ou l'ôter. {touche:maj} et glisser : choisir toutes celles du rectangle."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "forme/cercle", couleur = "papier", taille = 8, hauteur = 7, x = 26, y = 46 },
+  { image = "forme/cercle", couleur = "papier", taille = 8, hauteur = 7, x = 38, y = 50, opacite = 0, cles = [{ t = 1.4 }, { t = 1.6, opacite = 1 }] },
+  { image = "forme/cercle", couleur = "papier", taille = 8, hauteur = 7, x = 64, y = 44, opacite = 0, copies = [[9, 6], [18, -2]], cles = [{ t = 5.2 }, { t = 5.4, opacite = 1 }] },
+  { image = "dessin/soldat", taille = 6, x = 26, y = 37, copies = [[12, 4], [38, -2], [47, 4], [56, -4]] },
+  { image = "forme/cadre", couleur = "papier", taille = 34, hauteur = 42, x = 73, y = 39, opacite = 0, cles = [{ t = 4.8 }, { t = 5.2, opacite = 1 }, { t = 5.8 }, { t = 6.2, opacite = 0 }] },
+]
+traits = [
+  { de = [56, 18], a = [90, 18], debut = 3.2, trace = 4.8, fin = 5.2 },
+  { de = [56, 18], a = [56, 60], debut = 3.2, trace = 4.8, fin = 5.2 },
+]
+curseur = [{ t = 0, x = 50, y = 74 }, { t = 1.4, x = 39, y = 43, geste = "clic" }, { t = 3.2, x = 56, y = 18, geste = "glisser" }, { t = 4.8, x = 90, y = 60 }]
+touches = [{ touche = "maj", debut = 0.8, fin = 5.2 }]
+
+[[tutoriel.etapes]]
+texte = "Clic droit : les unités choisies y vont."
+fond = "herbe"
+duree = 6
+acteurs = [
+  { image = "forme/cercle", couleur = "papier", taille = 8, hauteur = 7, x = 22, y = 65, copies = [[9, 4]], cles = [{ t = 1.6 }, { t = 5, x = 72, y = 45 }] },
+  { image = "dessin/soldat", taille = 6, x = 22, y = 56, copies = [[9, 4]], cles = [{ t = 1.6 }, { t = 5, x = 72, y = 36 }] },
+  { image = "dessin/arbre", taille = 10, x = 40, y = 26, copies = [[14, 50], [-26, -4], [48, 38]] },
+]
+traits = [{ de = [26, 66], a = [76, 46], couleur = "ami", fleche = true, debut = 1.5, trace = 1.9, fin = 5 }]
+curseur = [{ t = 0, x = 52, y = 84 }, { t = 1.4, x = 77, y = 47, geste = "clic-droit" }]
+
+[[tutoriel.etapes]]
+texte = "Tous les ordres ont un bouton en bas. Un bouton gris est impossible : survolez-le pour savoir pourquoi."
+fond = "ecran"
+duree = 6
+acteurs = [
+  { image = "dessin/soldat", taille = 6, x = 30, y = 34, copies = [[8, 4], [16, -2]] },
+  { image = "forme/carre", couleur = "encre", taille = 62, hauteur = 22, x = 62, y = 76 },
+  { image = "forme/bouton", couleur = "papier", etiquette = "Tenir", taille = 13, hauteur = 14, x = 40, y = 76 },
+  { image = "forme/bouton", couleur = "papier", etiquette = "Monter", taille = 13, hauteur = 14, x = 54.5, y = 76 },
+  { nom = "gris", image = "forme/bouton", couleur = "doux", etiquette = "Frapper", taille = 13, hauteur = 14, x = 69, y = 76, opacite = 0.45 },
+  { image = "forme/bouton", couleur = "papier", etiquette = "Charger", taille = 13, hauteur = 14, x = 83.5, y = 76 },
+]
+bulles = [{ sur = "gris", texte = "Impossible, et pourquoi", debut = 2 }]
+curseur = [{ t = 0, x = 50, y = 46 }, { t = 1.8, x = 71, y = 78 }]
+
+[[tutoriel.etapes]]
+texte = "Tenez {touche:maj} et faites un clic droit par étape du trajet. Revenez sur le premier point : la patrouille tourne sans fin."
+fond = "herbe"
+duree = 9
+acteurs = [
+  { image = "forme/disque", couleur = "ami", taille = 2.4, x = 26, y = 26, opacite = 0, cles = [{ t = 1 }, { t = 1.2, opacite = 1 }] },
+  { image = "forme/disque", couleur = "ami", taille = 2.4, x = 74, y = 30, opacite = 0, cles = [{ t = 2 }, { t = 2.2, opacite = 1 }] },
+  { image = "forme/disque", couleur = "ami", taille = 2.4, x = 56, y = 64, opacite = 0, cles = [{ t = 3 }, { t = 3.2, opacite = 1 }] },
+  { image = "dessin/soldat", taille = 6, x = 16, y = 56, cles = [{ t = 4.4 }, { t = 5.4, x = 26, y = 22 }, { t = 6.8, x = 74, y = 26 }, { t = 7.9, x = 56, y = 58 }, { t = 9, x = 26, y = 22 }] },
+]
+traits = [
+  { de = [26, 26], a = [74, 30], couleur = "ami", debut = 2, trace = 2.2 },
+  { de = [74, 30], a = [56, 64], couleur = "ami", debut = 3, trace = 3.2 },
+  { de = [56, 64], a = [26, 26], couleur = "ami", fleche = true, debut = 4, trace = 4.2 },
+]
+curseur = [{ t = 0, x = 20, y = 70 }, { t = 1, x = 26, y = 26, geste = "clic-droit" }, { t = 2, x = 74, y = 30, geste = "clic-droit" }, { t = 3, x = 56, y = 64, geste = "clic-droit" }, { t = 4, x = 26, y = 26, geste = "clic-droit" }]
+touches = [{ touche = "maj", debut = 0.4, fin = 4.3 }]

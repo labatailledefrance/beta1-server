@@ -25,8 +25,11 @@ use super::treuil::{self, Treuillage};
 use super::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Emport, OrdreVol, PORTEE_EMBARQUEMENT, Vol};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, TypeAeronef};
+use crate::colonisation::ColonsABord;
+use crate::existants::Existants;
 use crate::logistique::{Cargaison, VIDE};
 use crate::navires::{Navire, Transborde};
+use crate::passagers::{Charges, charges};
 use crate::quais::MiseATerre;
 use crate::rampe::Rampe;
 use crate::tiles::greve::Greve;
@@ -61,25 +64,23 @@ impl Soute {
     /// Une unité de plus, du type `genre`, y tient-elle ?
     fn accueille(&self, catalogue: &Catalogue, t: &TypeAeronef, genre: IdUnite) -> bool {
         let motorisation = |g: IdUnite| catalogue.unite(g).and_then(|t| t.vehicule.as_ref());
-        let dedans = || self.vehicules.iter().filter_map(|&(_, g)| motorisation(g));
-        let prise: f32 = dedans().map(|v| v.longueur).fold(0.0, |a, b| a + b);
-        // Les places à pied qui restent quand des véhicules prennent `prise` m du plancher.
-        let places = |prise: f32| match t.soute {
-            Some(s) => (f32::from(t.places) * (1.0 - prise / s.longueur).max(0.0)) as usize,
-            None => usize::from(t.places),
-        };
-        let entre = |v: &Motorisation| {
-            t.soute.is_some_and(|s| s.accueille(dedans(), v)) && self.a_pied.len() <= places(prise + v.longueur)
-        };
-        // À l'élingue : un seul, qui ne prend pas de place à bord.
-        let suspendu = |v: &Motorisation| t.elingue.is_some_and(|e| self.vehicules.is_empty() && v.masse <= e.masse);
-        motorisation(genre).map_or(self.a_pied.len() < places(prise), |v| entre(v) || suspendu(v))
+        let dedans: Vec<&Motorisation> = self.vehicules.iter().filter_map(|&(_, g)| motorisation(g)).collect();
+        t.embarque(self.a_pied.len(), &dedans, motorisation(genre))
     }
 }
 
 /// Où descendent ses passagers à pied : à son flanc gauche.
 fn flanc(v: &Vol) -> Pos {
     v.pos.offset([-v.cap.sin() * FLANC, v.cap.cos() * FLANC])
+}
+
+/// Une mort ou un rapatriement à bord libère la place.
+pub(super) fn rayer_disparus(existants: Existants, mut soutes: Query<&mut Soute>) {
+    let Some(existe) = existants.releve() else { return };
+    for mut s in soutes.iter_mut().filter(|s| s.tous().any(|n| !existe.contains(&n))) {
+        s.a_pied.retain(|n| existe.contains(n));
+        s.vehicules.retain(|(n, _)| existe.contains(n));
+    }
 }
 
 /// Fait monter à bord les unités qui le demandent, par aéronef puis par unité croissants. Un véhicule attelé attend
@@ -189,8 +190,8 @@ pub(super) fn debarquer(
     actives: Res<TilesActives>,
     tiles: Query<&'static TileActive>,
     catalogue: Res<Catalogue>,
-    navires: Query<&Navire>,
-    (a_bord, au_sol): (Query<&ABord>, Query<(&Unite, &Mobile)>),
+    navires: Query<(&Navire, Option<&ColonsABord>)>,
+    (a_bord, au_sol): (Query<(&Unite, &ABord)>, Query<(&Unite, &Mobile)>),
     mut aeronefs: Query<(&Aeronef, &Vol, &mut Soute, &mut OrdreVol, &SurPont, &Heliportage)>,
     (mut debarques, mut transbordes, mut a_terre): (
         MessageWriter<Debarque>,
@@ -208,21 +209,20 @@ pub(super) fn debarquer(
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
     let pris = au_sol.iter().map(|(u, m)| (m.pos, catalogue.est_vehicule(u.genre))).collect();
     let mut sortie = Sortie { actives: &actives, tiles: &tiles, pris };
-    // Places déjà données à ce tick sur chaque navire.
-    let mut montes: BTreeMap<u32, usize> = BTreeMap::new();
+    // Ceux de chaque navire, et ceux qui y montent à ce tick.
+    let mut portes: Option<Charges> = None;
     for (a, vol, soute, ordre, sur_pont, heliportage) in &mut liste {
         // Sur un pont : ils passent à bord du navire, dans la limite de ses places.
         if let Some(p) = sur_pont.0 {
-            let deja = montes.entry(p.navire).or_default();
-            let places = navires
-                .iter()
-                .find(|n| n.numero == p.navire)
-                .and_then(|n| catalogue.navire(n.genre))
-                .map_or(0, |t| usize::from(t.passagers));
-            let libres = places.saturating_sub(a_bord.iter().filter(|b| b.vehicule == p.navire).count() + *deja);
-            let n = soute.a_pied.len().min(libres);
+            let places = |(n, colons): (&Navire, Option<&ColonsABord>)| {
+                let t = catalogue.navire(n.genre)?;
+                Some(usize::from(t.passagers).saturating_sub(colons.map_or(0, |c| c.nombre as usize)))
+            };
+            let places = navires.iter().find(|(n, _)| n.numero == p.navire).and_then(places).unwrap_or(0);
+            let bord = portes.get_or_insert_with(|| charges(&catalogue, a_bord.iter())).entry(p.navire).or_default();
+            let n = soute.a_pied.len().min(places.saturating_sub(bord.0));
             let passes: Vec<u32> = soute.a_pied.drain(..n).collect();
-            *deja += passes.len();
+            bord.0 += passes.len();
             info!(numero = a.numero, "aéronef : {} passagers à bord du navire {}", passes.len(), p.navire);
             transbordes.write_batch(passes.into_iter().map(|unite| Transborde { unite, navire: p.navire }));
             **ordre = OrdreVol::Tenir;

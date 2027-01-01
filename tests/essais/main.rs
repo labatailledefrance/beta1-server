@@ -3,6 +3,7 @@
 //! dossier : chaque binaire de plus se lierait à tout Bevy.
 
 mod abris;
+mod admin;
 mod aeronefs;
 mod app;
 mod arbres;

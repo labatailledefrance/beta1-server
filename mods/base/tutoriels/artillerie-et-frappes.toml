@@ -1,0 +1,63 @@
+#:schema ../../../schema/objet.schema.json
+# Artillerie et frappes aériennes.
+
+[tutoriel]
+scenario = "officiel"
+chapitre = "Combattre"
+ordre = 230
+titre = "Artillerie et frappes"
+
+[[tutoriel.etapes]]
+texte = "{touche:mission-de-feu} avec de l'artillerie : cliquez au centre de la zone et glissez jusqu'au rayon voulu."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "unite/caesar", couleur = "ami", etiquette = "CAESAR", taille = 17, x = 15, y = 46 },
+  { image = "dessin/zombie", taille = 5.5, x = 66, y = 36, copies = [[8, -6], [14, 6], [4, 12]] },
+  { image = "forme/cercle", couleur = "feu", taille = 34, hauteur = 56, x = 74, y = 42, echelle = 0.05, opacite = 0, cles = [{ t = 1.6 }, { t = 1.8, opacite = 1 }, { t = 3.4, echelle = 1 }] },
+]
+traits = [{ de = [22, 42], a = [74, 42], couleur = "feu", fleche = true, debut = 3.8, trace = 4.6 }]
+curseur = [{ t = 0, x = 40, y = 74 }, { t = 1.6, x = 74, y = 42, geste = "glisser" }, { t = 3.4, x = 91, y = 42 }]
+touches = [{ touche = "mission-de-feu", debut = 0.4, fin = 0.9 }]
+
+[[tutoriel.etapes]]
+texte = "Pendant le choix, la molette règle les coups par pièce. {touche:tourner} passe aux obus éclairants, pour la nuit."
+fond = "nuit"
+duree = 7
+acteurs = [
+  { image = "forme/cercle", couleur = "feu", taille = 34, hauteur = 56, x = 66, y = 42 },
+  { nom = "n", etiquette = "4 coups par pièce", taille = 10, x = 24, y = 30, cles = [{ t = 1.6 }, { t = 1.9, opacite = 0 }] },
+  { etiquette = "8 coups par pièce", taille = 10, x = 24, y = 30, opacite = 0, cles = [{ t = 1.6 }, { t = 1.9, opacite = 1 }] },
+  { image = "dessin/obus", taille = 5, x = 18, y = 46, copies = [[6, 0]] },
+  { image = "dessin/obus", taille = 5, x = 30, y = 46, opacite = 0, copies = [[6, 0]], cles = [{ t = 1.6 }, { t = 1.9, opacite = 1 }] },
+  { image = "forme/disque", couleur = "jaune", taille = 44, hauteur = 72, x = 66, y = 42, opacite = 0, cles = [{ t = 4.4 }, { t = 5.4, opacite = 0.3 }] },
+  { image = "dessin/zombie", taille = 5.5, x = 60, y = 44, copies = [[9, -6]], opacite = 0.25, cles = [{ t = 4.4 }, { t = 5.4, opacite = 1 }] },
+]
+curseur = [{ t = 0, x = 74, y = 56 }, { t = 1.6, x = 74, y = 58, geste = "molette" }]
+touches = [{ touche = "tourner", debut = 3.6, fin = 4.1 }]
+
+[[tutoriel.etapes]]
+texte = "{touche:frapper} avec un avion armé : cliquez et glissez pour tracer l'axe. Il largue ses bombes et rentre."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "dessin/zombie", taille = 5.5, x = 40, y = 44, copies = [[9, 3], [19, -3], [30, 2]], cles = [{ t = 4.6 }, { t = 5, opacite = 0 }] },
+  { image = "aeronef/rafale-m", couleur = "ami", taille = 16, x = -12, y = 26, cles = [{ t = 3 }, { t = 6, x = 112 }] },
+  { image = "dessin/explosion", taille = 11, x = 40, y = 46, opacite = 0, echelle = 0.4, cles = [{ t = 4.2 }, { t = 4.6, opacite = 1, echelle = 1 }, { t = 6, opacite = 0 }] },
+  { image = "dessin/explosion", taille = 11, x = 55, y = 46, opacite = 0, echelle = 0.4, cles = [{ t = 4.6 }, { t = 5, opacite = 1, echelle = 1 }, { t = 6.4, opacite = 0 }] },
+  { image = "dessin/explosion", taille = 11, x = 70, y = 46, opacite = 0, echelle = 0.4, cles = [{ t = 5 }, { t = 5.4, opacite = 1, echelle = 1 }, { t = 6.8, opacite = 0 }] },
+]
+traits = [{ de = [36, 48], a = [74, 48], couleur = "feu", fleche = true, debut = 1.4, trace = 2.6, fin = 4.2 }]
+curseur = [{ t = 0, x = 24, y = 72 }, { t = 1.4, x = 36, y = 48, geste = "glisser" }, { t = 2.6, x = 74, y = 48 }]
+touches = [{ touche = "frapper", debut = 0.3, fin = 0.8 }]
+
+[[tutoriel.etapes]]
+texte = "Une explosion ne trie pas : elle tue aussi vos hommes et abîme vos véhicules. Éloignez-les d'abord."
+fond = "herbe"
+duree = 6
+acteurs = [
+  { image = "forme/cercle", couleur = "feu", taille = 36, hauteur = 60, x = 60, y = 46 },
+  { image = "dessin/soldat", taille = 6, x = 50, y = 46, copies = [[7, 6]], cles = [{ t = 1 }, { t = 3.2, x = 18 }] },
+  { image = "dessin/zombie", taille = 6, x = 68, y = 40, copies = [[2, 14]], miroir = true, cles = [{ t = 3.8 }, { t = 4.2, opacite = 0 }] },
+  { nom = "e", image = "dessin/explosion", taille = 22, x = 62, y = 46, opacite = 0, echelle = 0.3, cles = [{ t = 3.6 }, { t = 4.2, opacite = 1, echelle = 1 }, { t = 5.8, opacite = 0 }] },
+]

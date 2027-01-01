@@ -1,0 +1,93 @@
+#:schema ../../../schema/objet.schema.json
+# Jouer à plusieurs : partage, discussion, signaux, contrôle exclusif.
+
+[tutoriel]
+scenario = "officiel"
+chapitre = "Le monde et les autres"
+ordre = 530
+titre = "Jouer ensemble"
+
+[[tutoriel.etapes]]
+texte = "Tout le monde commande tout. Si deux joueurs donnent un ordre à la même unité, le dernier l'emporte."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { nom = "s", image = "dessin/soldat", taille = 7, x = 50, y = 64, copies = [[7, 3]], cles = [{ t = 1.8 }, { t = 3.2, x = 38, y = 52 }, { t = 4.6, x = 66, y = 40 }, { t = 5.4, x = 78, y = 32 }] },
+  { nom = "a", etiquette = "Alex : par ici", taille = 10, x = 22, y = 24, opacite = 0, cles = [{ t = 1.2 }, { t = 1.5, opacite = 1 }] },
+  { nom = "b", etiquette = "Sam : non, par là", taille = 10, x = 80, y = 16, opacite = 0, cles = [{ t = 2.8 }, { t = 3.1, opacite = 1 }] },
+]
+traits = [
+  { de = [50, 62], a = [26, 32], couleur = "doux", fleche = true, debut = 1.4, trace = 1.8, fin = 3.1 },
+  { de = [42, 52], a = [78, 26], couleur = "ami", fleche = true, debut = 3.1, trace = 3.5, fin = 5.4 },
+]
+
+[[tutoriel.etapes]]
+texte = "{touche:entree} ouvre la discussion. Dites ce que vous faites, les autres vous aideront."
+fond = "ecran"
+duree = 7
+acteurs = [
+  { image = "forme/carre", couleur = "encre", taille = 52, hauteur = 48, x = 32, y = 60, opacite = 0.92 },
+  { etiquette = "Alex : je tiens Molène", taille = 10, x = 28, y = 44, opacite = 0, cles = [{ t = 1 }, { t = 1.4, opacite = 1 }] },
+  { etiquette = "Sam : j'envoie un camion", taille = 10, x = 30, y = 56, opacite = 0, cles = [{ t = 2.6 }, { t = 3, opacite = 1 }] },
+  { etiquette = "Vous : je débarque au nord", taille = 10, x = 31, y = 68, opacite = 0, cles = [{ t = 4.2 }, { t = 4.6, opacite = 1 }] },
+]
+touches = [{ touche = "entree", debut = 3.6, fin = 4.2 }]
+
+[[tutoriel.etapes]]
+texte = "{touche:signaler} montre à tous le lieu sous votre curseur, avec un mot si vous voulez. Il reste une minute."
+fond = "carte"
+duree = 6
+acteurs = [
+  { image = "forme/cercle", couleur = "feu", taille = 5, x = 62, y = 40, opacite = 0, cles = [{ t = 1.8 }, { t = 2, opacite = 1 }, { t = 3, echelle = 2.6, opacite = 0 }, { t = 3.2, echelle = 1 }, { t = 3.6, opacite = 1 }, { t = 4.6, echelle = 2.6, opacite = 0 }] },
+  { nom = "p", image = "forme/disque", couleur = "feu", taille = 2.4, x = 62, y = 40, opacite = 0, cles = [{ t = 1.8 }, { t = 2, opacite = 1 }] },
+]
+curseur = [{ t = 0, x = 30, y = 66 }, { t = 1.2, x = 62, y = 40 }]
+touches = [{ touche = "signaler", debut = 1.5, fin = 2 }]
+bulles = [{ sur = "p", texte = "Vous : horde ici", debut = 2.2 }]
+
+[[tutoriel.etapes]]
+texte = "Un régiment rien qu'à vous ? Choisissez-le, puis Contrôle exclusif. Cela dure 5 minutes, à renouveler, et cesse si vous partez."
+fond = "ecran"
+duree = 7
+acteurs = [
+  { image = "dessin/soldat", taille = 5, x = 22, y = 28, copies = [[5, 2], [10, 0], [2, 10], [8, 11], [13, 9]], cles = [{ t = 7 }] },
+  { nom = "r", image = "forme/cadre", couleur = "ami", taille = 24, hauteur = 34, x = 28, y = 33, opacite = 0, cles = [{ t = 2 }, { t = 2.3, opacite = 1 }] },
+  { image = "forme/carre", couleur = "encre", taille = 46, hauteur = 26, x = 70, y = 68, opacite = 0.96 },
+  { etiquette = "Ouvert à tous", taille = 10, x = 70, y = 62, cles = [{ t = 2 }, { t = 2.3, opacite = 0 }] },
+  { etiquette = "À vous, 5 min", taille = 10, x = 70, y = 62, opacite = 0, cles = [{ t = 2.3 }, { t = 2.6, opacite = 1 }] },
+  { image = "forme/bouton", couleur = "papier", etiquette = "Contrôle exclusif", taille = 28, hauteur = 11, x = 70, y = 74 },
+]
+curseur = [{ t = 0, x = 46, y = 50 }, { t = 1.9, x = 74, y = 76, geste = "clic" }]
+bulles = [{ sur = "r", cote = "droite", texte = "Vous seul le commandez", debut = 2.6 }]
+
+[[tutoriel.etapes]]
+texte = "Chaque joueur a sa couleur. Son pseudo la porte, comme les cercles et les symboles des unités qu'il commande seul."
+fond = "herbe"
+duree = 7
+acteurs = [
+  { image = "forme/cercle", couleur = "ami", taille = 7, x = 24, y = 62, copies = [[9, 5]], cles = [{ t = 2 }, { t = 2.4, opacite = 0 }] },
+  { image = "forme/cercle", couleur = "jaune", taille = 7, x = 24, y = 62, opacite = 0, copies = [[9, 5]], cles = [{ t = 2 }, { t = 2.4, opacite = 1 }] },
+  { image = "dessin/soldat", taille = 5, x = 24, y = 60, copies = [[9, 5]] },
+  { image = "symbole/infanterie", couleur = "ami", taille = 8, x = 28, y = 42, cles = [{ t = 2 }, { t = 2.4, opacite = 0 }] },
+  { nom = "s", image = "symbole/infanterie", couleur = "jaune", taille = 8, x = 28, y = 42, opacite = 0, cles = [{ t = 2 }, { t = 2.4, opacite = 1 }] },
+  { image = "forme/cercle", couleur = "ami", taille = 7, x = 70, y = 64 },
+  { image = "dessin/soldat", taille = 5, x = 70, y = 62 },
+  { nom = "t", image = "symbole/infanterie", couleur = "ami", taille = 8, x = 70, y = 44 },
+  { etiquette = "Alex : je prends ce régiment", couleur = "jaune", taille = 10, x = 50, y = 12, opacite = 0, cles = [{ t = 0.6 }, { t = 1, opacite = 1 }] },
+]
+bulles = [
+  { sur = "s", texte = "À Alex seul", debut = 2.6 },
+  { sur = "t", texte = "À tous", debut = 3.6 },
+]
+
+[[tutoriel.etapes]]
+texte = "La partie continue sans vous. Avant de partir, mettez vos troupes à l'abri, près d'un dépôt fourni."
+fond = "nuit"
+duree = 6
+acteurs = [
+  { image = "dessin/lune", taille = 7, x = 88, y = 14 },
+  { image = "construction/tente", couleur = "ami", taille = 14, x = 46, y = 34 },
+  { image = "dessin/caisse", etiquette = "Dépôt", taille = 7, x = 64, y = 36 },
+  { image = "dessin/mur", taille = 13, x = 30, y = 66, copies = [[13, 0], [26, 0], [39, 0]] },
+  { image = "dessin/soldat", taille = 6, x = 10, y = 30, copies = [[6, 3]], cles = [{ t = 0.6 }, { t = 3, x = 42, y = 52 }] },
+]

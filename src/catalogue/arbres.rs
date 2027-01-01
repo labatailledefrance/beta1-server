@@ -1,18 +1,13 @@
 //! Essences et peuplements compilés (B-04, G-05) : un modèle d'arbre par essence, un peuplement par
 //! classe de végétation, et chaque peuplement renvoie à ses essences.
 
-use std::collections::BTreeMap;
-
 use beta1_common::catalogue::{PartEssence, TypeEssence, TypePeuplement};
 
 use super::objets::{self, Objet};
-use super::{Erreurs, Lu};
+use super::{Erreurs, Objets};
 
 /// Essences et peuplements, par identifiant.
-pub(super) fn compiler(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    erreurs: &mut Erreurs,
-) -> (Vec<TypeEssence>, Vec<TypePeuplement>) {
+pub(super) fn compiler(objets: &Objets, erreurs: &mut Erreurs) -> (Vec<TypeEssence>, Vec<TypePeuplement>) {
     let mut essences: Vec<TypeEssence> = Vec::new();
     for ((_, id), lu) in objets {
         let Objet::Essence(e) = &lu.objet else { continue };

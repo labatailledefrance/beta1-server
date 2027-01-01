@@ -161,7 +161,7 @@ fn une_partie_s_arrete_reprend_et_se_rejoue() {
     let (bien, texte) = garder("1");
     assert!(bien && texte.contains(&format!("reprise au tick {}", arret.tick)), "{texte}");
     let (bien, texte) = garder("printemps");
-    assert!(!bien && texte.contains("partie remise à zéro") && texte.contains("saison"), "{texte}");
+    assert!(!bien && texte.contains("partie non gardée") && texte.contains("saison"), "{texte}");
     assert_eq!(instantanes(&monde), releves);
 
     // Au redémarrage, elle reprend là où elle s'est arrêtée, et les fusiliers finissent leur marche.
@@ -193,6 +193,8 @@ fn les_options_se_verifient_avant_la_partie() {
     assert!(!bien && texte.contains("--vitesse : essai local seulement"), "{texte}");
     let (bien, texte) = repond(programme(&d).args(["--check", "--entete-ip", "x-real-ip", "--preuve-proxy", "court"]));
     assert!(!bien && texte.contains("32"), "{texte}");
+    let (bien, texte) = repond(programme(&d).args(["--check", "--admin", "0.0.0.0:7426"]));
+    assert!(!bien && texte.contains("127.0.0.1"), "{texte}");
     let (bien, texte) = repond(programme(&d).args(["--check", "--scenario", "inconnu"]));
     assert!(!bien && texte.contains("inconnu"), "{texte}");
 }

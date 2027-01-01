@@ -1,17 +1,16 @@
 //! Armes et bombes : compile les objets `arme` et `bombe`. Un obus d'une arme à tir indirect est une bombe : il y
 //! renvoie, une fois toutes lues.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{ArmeDeBord, IdBombe, MunitionArme, TirIndirect, TypeArme, TypeBombe, TypeRessource};
 
 use super::objets::{self, Objet};
-use super::{Erreurs, Lu, compiler_dotation, id_ressource};
+use super::{Erreurs, Objets, compiler_dotation, id_ressource, numero};
 
 /// Les armes et les bombes, par identifiant croissant.
 pub(super) fn compiler(
-    objets: &BTreeMap<(&'static str, String), Lu>,
+    objets: &Objets,
     ressources: &[TypeRessource],
     erreurs: &mut Erreurs,
 ) -> (Vec<TypeArme>, Vec<TypeBombe>) {
@@ -30,7 +29,7 @@ pub(super) fn compiler(
                 continue;
             };
             let obus = m.obus.as_ref().and_then(|nom| {
-                let rang = bombes.binary_search_by(|b| b.id.as_str().cmp(nom)).ok();
+                let rang = numero(&bombes, |x| &x.id, nom);
                 if rang.is_none() {
                     erreurs.ajouter(&lu.chemin, format!("munitions[{k}].obus « {nom} » : aucune bombe de ce nom"));
                 }
