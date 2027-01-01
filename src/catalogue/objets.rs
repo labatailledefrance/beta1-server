@@ -204,7 +204,7 @@ pub enum Objet {
     /// Identité et allure des civils (A-15) : un objet de ce genre au plus ; sans lui, on ne les voit pas dans les rues. De
     /// l'affichage : hors du hash d'état.
     Civils(Box<Civils>),
-    /// Tutoriel d'un scénario : des étapes animées, que le client joue en boucle. De l'affichage : hors du hash d'état.
+    /// Tutoriel : des étapes filmées dans le jeu, que le client joue en boucle. De l'affichage : hors du hash d'état.
     Tutoriel(Tutoriel),
     /// Surcharge des constantes de marée là où FES2022 se trompe (A-11).
     SurchargeMaree(SurchargeMaree),

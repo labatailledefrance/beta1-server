@@ -1,0 +1,23 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Combattre"
+ordre = 260
+titre = "Sécuriser une commune"
+
+[[tutoriel.etapes]]
+texte = "{touche:securiser} puis un clic dans une commune : la formation y cherche les zombies jusqu'au dernier, puis la garde."
+film = "securiser-1"
+duree = 16
+gestes = [
+  { t = 1.52, x = 40.6, y = 34.3, geste = "glisser" },
+  { t = 2.65, x = 49, y = 44.4, geste = "aucun" },
+  { t = 5.32, x = 55.1, y = 32, geste = "clic" },
+]
+touches = [
+  { touche = "maj", debut = 0.4, fin = 2.95 },
+  { touche = "securiser", debut = 3.45, fin = 3.8 },
+]
+bulles = [
+  { x = 55.1, y = 32, cote = "haut", texte = "Commune à nettoyer", debut = 6.02, fin = 11.02 },
+]

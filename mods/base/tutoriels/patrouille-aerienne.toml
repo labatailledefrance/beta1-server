@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Dans les airs"
+ordre = 480
+titre = "Patrouiller"
+
+[[tutoriel.etapes]]
+texte = "{touche:patrouiller} : cliquez au centre et glissez pour le rayon. L'aéronef tourne, puis rentre faire le plein."
+film = "patrouiller-1"
+duree = 14
+gestes = [
+  { t = 1.22, x = 48.7, y = 49.2, geste = "clic" },
+  { t = 3.59, x = 61.7, y = 39.4, geste = "glisser" },
+  { t = 5.31, x = 81.2, y = 39.4, geste = "aucun" },
+]
+touches = [
+  { touche = "patrouiller", debut = 1.81, fin = 2.17 },
+]
+bulles = [
+  { x = 61.7, y = 39.4, cote = "haut", texte = "Il tourne au-dessus de la zone", debut = 5.81, fin = 10.81 },
+]

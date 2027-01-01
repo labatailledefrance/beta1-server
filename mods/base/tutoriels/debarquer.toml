@@ -1,65 +1,17 @@
 #:schema ../../../schema/objet.schema.json
-# De la flotte à la plage, puis au port.
 
 [tutoriel]
-scenario = "officiel"
-chapitre = "Ravitailler"
-ordre = 330
-titre = "Débarquer"
+chapitre = "Véhicules"
+ordre = 200
+titre = "Débarquer d'un véhicule"
 
 [[tutoriel.etapes]]
-texte = "Votre flotte attend en mer d'Iroise, entre Brest et Ouessant. À vous de choisir la plage."
-fond = "cote"
-duree = 6
-acteurs = [
-  { nom = "f", image = "navire/pha-mistral", couleur = "ami", etiquette = "PHA Mistral", taille = 18, x = 18, y = 34 },
-  { image = "navire/ferry", couleur = "ami", etiquette = "Ferry", taille = 14, x = 26, y = 70 },
-  { image = "forme/cadre", couleur = "papier", taille = 11, hauteur = 22, x = 53, y = 24, cles = [{ t = 1.6 }, { t = 2.4, y = 50 }, { t = 3.6 }, { t = 4.4, y = 76 }] },
-  { image = "dessin/zombie", taille = 5.5, x = 80, y = 34, miroir = true, copies = [[8, 20], [-4, 36]] },
+texte = "{touche:debarquer} : les passagers descendent, une fois le véhicule arrêté."
+film = "debarquer-1"
+duree = 10
+touches = [
+  { touche = "debarquer", debut = 0.6, fin = 0.95 },
 ]
-
-[[tutoriel.etapes]]
-texte = "Choisissez un navire, puis le bouton Navette, puis cliquez sur la grève. Ses engins partent seuls."
-fond = "cote"
-duree = 8
-acteurs = [
-  { image = "navire/pha-mistral", couleur = "ami", taille = 18, x = 15, y = 40 },
-  { image = "navire/eda-r", couleur = "ami", taille = 10, x = 24, y = 48, opacite = 0, cles = [{ t = 4 }, { t = 4.3, opacite = 1 }, { t = 7, x = 43 }] },
-  { nom = "b", image = "forme/bouton", couleur = "papier", etiquette = "Navette", taille = 16, hauteur = 12, x = 30, y = 82 },
+bulles = [
+  { x = 62.5, y = 30.5, cote = "haut", texte = "Ils descendent", debut = 1.55, fin = 6.55 },
 ]
-curseur = [{ t = 0, x = 50, y = 90 }, { t = 1.6, x = 32, y = 84, geste = "clic" }, { t = 3.4, x = 52, y = 49, geste = "clic" }]
-
-[[tutoriel.etapes]]
-texte = "Ils débarquent les formations, puis les stocks, et recommencent jusqu'à vider le navire."
-fond = "cote"
-duree = 9
-acteurs = [
-  { image = "navire/pha-mistral", couleur = "ami", taille = 18, x = 12, y = 40 },
-  { image = "navire/eda-r", couleur = "ami", taille = 11, x = 24, y = 46, cles = [{ t = 0.5 }, { t = 2.2, x = 42 }, { t = 3.4 }, { t = 5, x = 24 }, { t = 5.6 }, { t = 7.2, x = 42 }] },
-  { image = "dessin/soldat", taille = 5.5, x = 48, y = 44, opacite = 0, copies = [[2, 8], [-1, 16]], cles = [{ t = 2.3 }, { t = 2.6, opacite = 1 }, { t = 4.2, x = 72 }] },
-  { image = "dessin/caisse", taille = 6, x = 55, y = 48, opacite = 0, copies = [[6, 3], [2, -11]], cles = [{ t = 7.4 }, { t = 7.8, opacite = 1 }] },
-]
-
-[[tutoriel.etapes]]
-texte = "Regardez la marée : on ne débarque que sur le sable découvert, et s'il reste de la place."
-fond = "cote"
-duree = 7
-acteurs = [
-  { image = "forme/carre", couleur = "eau", taille = 12, hauteur = 104, x = 53, y = 50, opacite = 0.75, cles = [{ t = 1.4 }, { t = 4, x = 42, opacite = 0 }] },
-  { nom = "e", image = "navire/eda-r", couleur = "ami", taille = 12, x = 26, y = 46, cles = [{ t = 4 }, { t = 5.4, x = 41 }] },
-  { image = "dessin/soldat", taille = 5.5, x = 49, y = 44, opacite = 0, copies = [[2, 9]], cles = [{ t = 5.5 }, { t = 5.8, opacite = 1 }, { t = 7, x = 62 }] },
-]
-bulles = [{ sur = "e", texte = "Grève couverte : il attend", debut = 0.5, fin = 3.6 }]
-
-[[tutoriel.etapes]]
-texte = "Avec un port tenu, pas besoin d'engins : le navire s'y arrête et débarque à quai, avec {touche:debarquer}."
-fond = "cote"
-duree = 6
-acteurs = [
-  { image = "forme/carre", couleur = "doux", taille = 14, hauteur = 12, x = 52, y = 62 },
-  { image = "dessin/grue", etiquette = "Port tenu", taille = 15, x = 64, y = 38 },
-  { image = "navire/roulier", couleur = "ami", etiquette = "Roulier", taille = 18, x = 12, y = 58, cles = [{ t = 1.8, x = 35 }] },
-  { image = "unite/vbci", couleur = "ami", taille = 10, x = 50, y = 62, opacite = 0, cles = [{ t = 3 }, { t = 3.3, opacite = 1 }, { t = 4.6, x = 88 }] },
-  { image = "unite/griffon-vtt", couleur = "ami", taille = 10, x = 50, y = 62, opacite = 0, cles = [{ t = 3.8 }, { t = 4.1, opacite = 1 }, { t = 5.4, x = 76 }] },
-]
-touches = [{ touche = "debarquer", debut = 2.1, fin = 2.7 }]

@@ -1,0 +1,37 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Logistique"
+ordre = 350
+titre = "Les besoins des soldats"
+
+[[tutoriel.etapes]]
+texte = "Faim, soif et fatigue s'affichent ici. Près d'un dépôt fourni en rations et en eau, vos hommes se servent seuls."
+film = "besoins-1"
+duree = 10
+gestes = [
+  { t = 1.62, x = 69.2, y = 36.9, geste = "glisser" },
+  { t = 2.74, x = 81.2, y = 50, geste = "aucun" },
+]
+touches = [
+  { touche = "maj", debut = 0.5, fin = 3.04 },
+]
+bulles = [
+  { x = 15.6, y = 63.9, cote = "haut", texte = "Moral, fatigue, faim et soif", debut = 4.04, fin = 9.04 },
+]
+
+[[tutoriel.etapes]]
+texte = "Le combat use les hommes. Au repos, en lieu sûr, ils se remettent."
+film = "besoins-2"
+duree = 10
+gestes = [
+  { t = 1.62, x = 44.4, y = 32.3, geste = "glisser" },
+  { t = 2.74, x = 56.1, y = 47.2, geste = "aucun" },
+]
+touches = [
+  { touche = "maj", debut = 0.5, fin = 3.04 },
+  { touche = "tenir", debut = 3.54, fin = 3.89 },
+]
+bulles = [
+  { x = 50, y = 34.6, cote = "haut", texte = "Au repos, la fatigue baisse", debut = 4.39, fin = 9.39 },
+]

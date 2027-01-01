@@ -1,91 +1,21 @@
 #:schema ../../../schema/objet.schema.json
-# Poser un chantier, le fournir, le bâtir.
 
 [tutoriel]
-scenario = "officiel"
-chapitre = "Combattre"
-ordre = 240
-titre = "Bâtir des défenses"
+chapitre = "Construire"
+ordre = 320
+titre = "Bâtir et réparer"
 
 [[tutoriel.etapes]]
-texte = "{touche:affichage-construction} ouvre l'affichage Construction. Choisissez un élément, puis cliquez pour poser le chantier."
-fond = "ecran"
-duree = 7
-acteurs = [
-  { image = "forme/carre", couleur = "encre", taille = 26, hauteur = 70, x = 16, y = 46, opacite = 0, cles = [{ t = 0.7 }, { t = 1, opacite = 0.96 }] },
-  { image = "construction/sacs-de-sable", couleur = "ami", etiquette = "Sacs de sable", taille = 16, x = 16, y = 30, opacite = 0, cles = [{ t = 0.9 }, { t = 1.2, opacite = 1 }] },
-  { image = "construction/tour-de-guet", couleur = "ami", etiquette = "Tour de guet", taille = 16, x = 16, y = 62, opacite = 0, cles = [{ t = 1 }, { t = 1.3, opacite = 1 }] },
-  { image = "forme/cadre", couleur = "papier", taille = 17, hauteur = 20, x = 16, y = 30, opacite = 0, cles = [{ t = 2.2 }, { t = 2.4, opacite = 1 }] },
-  { nom = "c", image = "dessin/mur", taille = 14, x = 64, y = 46, opacite = 0, cles = [{ t = 4 }, { t = 4.3, opacite = 0.5 }] },
+texte = "Clic droit sur un chantier : les bâtisseurs choisis y travaillent. Plus ils sont nombreux, plus c'est rapide."
+film = "batir-1"
+duree = 15
+gestes = [
+  { t = 1.22, x = 32.7, y = 51.7, geste = "clic" },
+  { t = 3.09, x = 66.6, y = 58.3, geste = "clic-droit" },
 ]
-curseur = [{ t = 0, x = 40, y = 74 }, { t = 2.2, x = 18, y = 32, geste = "clic" }, { t = 4, x = 65, y = 47, geste = "clic" }]
-touches = [{ touche = "affichage-construction", debut = 0.3, fin = 0.8 }]
-bulles = [{ sur = "c", texte = "Chantier posé", debut = 4.4 }]
-
-[[tutoriel.etapes]]
-texte = "Glissez pour poser toute une ligne. {touche:tourner} tourne l'élément. {touche:maj} pose un étage au-dessus."
-fond = "herbe"
-duree = 8
-acteurs = [
-  { image = "dessin/mur", taille = 12, x = 20, y = 54, opacite = 0.5 },
-  { image = "dessin/mur", taille = 12, x = 32, y = 54, opacite = 0, cles = [{ t = 1.5 }, { t = 1.7, opacite = 0.5 }] },
-  { image = "dessin/mur", taille = 12, x = 44, y = 54, opacite = 0, cles = [{ t = 2 }, { t = 2.2, opacite = 0.5 }] },
-  { image = "dessin/mur", taille = 12, x = 56, y = 54, opacite = 0, cles = [{ t = 2.5 }, { t = 2.7, opacite = 0.5 }] },
-  { image = "dessin/mur", taille = 12, x = 44, y = 45, opacite = 0, cles = [{ t = 5 }, { t = 5.3, opacite = 0.5 }] },
-  { image = "dessin/mur", taille = 12, x = 80, y = 46, opacite = 0.5, cles = [{ t = 3.3 }, { t = 3.8, rotation = 90 }] },
+touches = [
+  { touche = "echelon-superieur", debut = 1.61, fin = 1.96 },
 ]
-curseur = [{ t = 0, x = 12, y = 74 }, { t = 1, x = 20, y = 55, geste = "glisser" }, { t = 2.8, x = 58, y = 55 }, { t = 5, x = 45, y = 46, geste = "clic" }]
-touches = [{ touche = "tourner", debut = 3.2, fin = 3.7 }, { touche = "maj", debut = 4.4, fin = 5.4 }]
-
-[[tutoriel.etapes]]
-texte = "Les matériaux viennent des dépôts et des camions logistiques à moins de 300 m. La terre se prend sur place."
-fond = "herbe"
-duree = 7
-acteurs = [
-  { image = "forme/cercle", couleur = "ami", taille = 74, hauteur = 86, x = 50, y = 48, opacite = 0.5 },
-  { nom = "c", image = "dessin/mur", etiquette = "Chantier", taille = 15, x = 50, y = 46, opacite = 0.5, cles = [{ t = 2.4 }, { t = 5.5, opacite = 1 }] },
-  { nom = "d", image = "dessin/caisse", etiquette = "Dépôt", taille = 8, x = 24, y = 40 },
-  { image = "unite/gbc-180", couleur = "ami", etiquette = "Camion", taille = 14, x = 76, y = 56 },
-  { image = "dessin/caisse", taille = 4, x = 26, y = 42, cles = [{ t = 0.8 }, { t = 2.6, x = 44, y = 45 }, { t = 2.9, opacite = 0 }] },
-  { image = "dessin/caisse", taille = 4, x = 72, y = 54, cles = [{ t = 2 }, { t = 3.8, x = 57, y = 47 }, { t = 4.1, opacite = 0 }] },
-]
-bulles = [{ sur = "c", cote = "haut", texte = "Moins de 300 m", debut = 4 }]
-
-[[tutoriel.etapes]]
-texte = "Clic droit sur un chantier : les bâtisseurs choisis y travaillent. Plus ils sont nombreux, plus c'est rapide, jusqu'au double."
-fond = "herbe"
-duree = 7
-acteurs = [
-  { nom = "c", image = "dessin/mur", taille = 18, x = 66, y = 44, opacite = 0.45, cles = [{ t = 3.2 }, { t = 6, opacite = 1 }] },
-  { image = "forme/barre", couleur = "ami", taille = 18, hauteur = 4, x = 66, y = 28, cles = [{ t = 3.2 }, { t = 6, niveau = 1 }] },
-  { image = "dessin/soldat", taille = 6, x = 16, y = 50, copies = [[7, 5], [14, -3], [21, 4]], cles = [{ t = 1.6 }, { t = 3.2, x = 54, y = 60 }] },
-]
-curseur = [{ t = 0, x = 40, y = 80 }, { t = 1.5, x = 68, y = 46, geste = "clic-droit" }]
-
-[[tutoriel.etapes]]
-texte = "Tout soldat bâtit tentes, sacs de sable et barbelés. Le reste demande des sapeurs ou des ouvriers."
-fond = "herbe"
-duree = 5
-acteurs = [
-  { image = "dessin/soldat", etiquette = "Tout soldat", taille = 7, x = 14, y = 30 },
-  { image = "construction/tente", couleur = "ami", etiquette = "Tente", taille = 15, x = 38, y = 30 },
-  { image = "construction/sacs-de-sable", couleur = "ami", etiquette = "Sacs de sable", taille = 15, x = 60, y = 30 },
-  { image = "construction/reseau-barbeles", couleur = "ami", etiquette = "Barbelés", taille = 15, x = 82, y = 30 },
-  { image = "unite/sapeur", couleur = "cuivre", etiquette = "Sapeur", taille = 14, x = 14, y = 70 },
-  { image = "construction/tour-de-guet", couleur = "cuivre", etiquette = "Tour de guet", taille = 15, x = 38, y = 70 },
-  { image = "construction/hopital-de-campagne", couleur = "cuivre", etiquette = "Hôpital", taille = 15, x = 60, y = 70 },
-  { image = "construction/depot-munitions", couleur = "cuivre", etiquette = "Dépôt", taille = 15, x = 82, y = 70 },
-]
-
-[[tutoriel.etapes]]
-texte = "Un signe au-dessus d'un chantier bloqué dit ce qui manque : des matériaux, des bâtisseurs ou la place."
-fond = "herbe"
-duree = 6
-acteurs = [
-  { nom = "a", image = "dessin/mur", taille = 15, x = 20, y = 56, opacite = 0.5 },
-  { nom = "b", image = "dessin/mur", taille = 15, x = 50, y = 56, opacite = 0.5 },
-  { nom = "c", image = "dessin/mur", taille = 15, x = 80, y = 56, opacite = 0.5 },
-  { image = "dessin/caisse", etiquette = "Matériaux", taille = 7, x = 20, y = 30 },
-  { image = "dessin/soldat", etiquette = "Bâtisseurs", taille = 6, x = 50, y = 30 },
-  { image = "dessin/corps", etiquette = "Place occupée", taille = 9, x = 80, y = 30 },
+bulles = [
+  { x = 66.2, y = 55.4, cote = "haut", texte = "Ils bâtissent ici", debut = 3.78, fin = 9.78 },
 ]

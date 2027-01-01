@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Logistique"
+ordre = 440
+titre = "Navires et trains"
+
+[[tutoriel.etapes]]
+texte = "Un port tenu reçoit les navires. Une gare tenue fait partir les trains. Leurs stocks deviennent ceux d'un dépôt."
+film = "fret-1"
+duree = 12
+gestes = [
+  { t = 1.32, x = 50, y = 50, geste = "clic" },
+  { t = 3.23, x = 67.7, y = 83.1, geste = "clic" },
+]

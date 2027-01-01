@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Véhicules"
+ordre = 210
+titre = "Dépanner un véhicule"
+
+[[tutoriel.etapes]]
+texte = "Choisissez un dépanneur ou un porte-char, puis clic droit sur un véhicule en panne : il vient le chercher."
+film = "depanner-1"
+duree = 14
+gestes = [
+  { t = 1.22, x = 33.3, y = 41.7, geste = "clic" },
+  { t = 2.63, x = 63.9, y = 41.7, geste = "clic-droit" },
+]
+bulles = [
+  { x = 64.4, y = 35.7, cote = "haut", texte = "Il vient le remorquer", debut = 3.32, fin = 8.32 },
+]

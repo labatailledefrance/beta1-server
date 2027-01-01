@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Construire"
+ordre = 340
+titre = "Démonter"
+
+[[tutoriel.etapes]]
+texte = "L'onglet Démonter, puis un clic sur la construction. Une part des matériaux est rendue."
+film = "demonter-1"
+duree = 12
+gestes = [
+  { t = 2.27, x = 32, y = 36.3, geste = "clic" },
+  { t = 3.78, x = 65.8, y = 30.1, geste = "clic" },
+]
+touches = [
+  { touche = "affichage-construction", debut = 0.4, fin = 0.75 },
+]
+bulles = [
+  { x = 65.4, y = 27, cote = "haut", texte = "À démonter", debut = 4.67, fin = 8.67 },
+]

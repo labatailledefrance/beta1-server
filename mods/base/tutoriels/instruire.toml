@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Commander une formation"
+ordre = 170
+titre = "Mobiliser et instruire"
+
+[[tutoriel.etapes]]
+texte = "Un clic sur un logement habité lève des miliciens parmi les colons. Dans un camp d'entraînement tenu, ils apprennent un métier."
+film = "instruire-1"
+duree = 12
+gestes = [
+  { t = 1.62, x = 32.1, y = 33, geste = "glisser" },
+  { t = 2.74, x = 45.8, y = 45.4, geste = "aucun" },
+  { t = 5.56, x = 18.2, y = 65.9, geste = "clic" },
+]
+touches = [
+  { touche = "maj", debut = 0.5, fin = 3.04 },
+]

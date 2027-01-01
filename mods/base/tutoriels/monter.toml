@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Véhicules"
+ordre = 190
+titre = "Monter dans ses véhicules"
+
+[[tutoriel.etapes]]
+texte = "{touche:monter} : chacun monte dans un véhicule de sa formation, s'il reste une place."
+film = "monter-1"
+duree = 14
+gestes = [
+  { t = 1.22, x = 45.4, y = 29.4, geste = "clic" },
+]
+touches = [
+  { touche = "echelon-superieur", debut = 1.72, fin = 2.07 },
+  { touche = "monter", debut = 2.87, fin = 3.22 },
+]
+bulles = [
+  { x = 56.4, y = 36.1, cote = "haut", texte = "Chacun rejoint son véhicule", debut = 3.72, fin = 7.72 },
+]

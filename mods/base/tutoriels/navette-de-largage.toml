@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Dans les airs"
+ordre = 520
+titre = "Navette de largage"
+
+[[tutoriel.etapes]]
+texte = "Un avion de transport peut recommencer seul : il charge au dépôt, largue sur l'axe et revient."
+film = "largage-navette-1"
+duree = 14
+gestes = [
+  { t = 1.22, x = 40.5, y = 51.9, geste = "clic" },
+  { t = 2.63, x = 59.9, y = 89.4, geste = "clic" },
+  { t = 5.05, x = 41.7, y = 11.1, geste = "clic" },
+  { t = 6.76, x = 54.6, y = 32.3, geste = "glisser" },
+  { t = 8.48, x = 71.6, y = 21.8, geste = "aucun" },
+]

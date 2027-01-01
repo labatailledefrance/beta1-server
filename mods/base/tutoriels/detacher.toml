@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Commander une formation"
+ordre = 140
+titre = "Détacher des hommes"
+
+[[tutoriel.etapes]]
+texte = "Choisissez des hommes, ouvrez {touche:organigramme}, puis Détacher. Ils n'obéissent plus aux ordres de leur ancien chef."
+film = "detacher-1"
+duree = 14
+gestes = [
+  { t = 1.62, x = 69.8, y = 36.9, geste = "glisser" },
+  { t = 2.74, x = 75.3, y = 50, geste = "aucun" },
+  { t = 5.92, x = 74.6, y = 56.3, geste = "clic" },
+]
+touches = [
+  { touche = "maj", debut = 0.5, fin = 3.04 },
+  { touche = "organigramme", debut = 3.54, fin = 3.9 },
+]

@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Construire"
+ordre = 330
+titre = "Approvisionner un chantier"
+
+[[tutoriel.etapes]]
+texte = "Clic droit sur un chantier avec des camions : ils apportent ce qui manque aux chantiers de la zone."
+film = "approvisionner-1"
+duree = 14
+gestes = [
+  { t = 1.22, x = 15.6, y = 74.7, geste = "clic" },
+  { t = 2.63, x = 66.6, y = 58.3, geste = "clic-droit" },
+]
+bulles = [
+  { x = 66.2, y = 55.4, cote = "haut", texte = "Le camion apporte ce qui manque", debut = 3.33, fin = 8.33 },
+]

@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Logistique"
+ordre = 370
+titre = "Charger un camion"
+
+[[tutoriel.etapes]]
+texte = "{touche:charger} avec un camion : choisissez un lot dans un dépôt proche. Il le garde à bord."
+film = "charger-1"
+duree = 13
+gestes = [
+  { t = 1.22, x = 64, y = 51.5, geste = "clic" },
+  { t = 3.68, x = 41.7, y = 55, geste = "clic" },
+]
+touches = [
+  { touche = "charger", debut = 1.71, fin = 2.06 },
+]
+bulles = [
+  { x = 63.6, y = 47.2, cote = "haut", texte = "Il va charger au dépôt", debut = 4.37, fin = 8.37 },
+]

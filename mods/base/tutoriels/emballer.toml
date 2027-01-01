@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Logistique"
+ordre = 410
+titre = "Emballer"
+
+[[tutoriel.etapes]]
+texte = "En caisses, sur palettes ou en conteneur, un lot se charge bien plus vite. Choisissez l'emballage, puis le lot."
+film = "emballer-1"
+duree = 13
+gestes = [
+  { t = 1.23, x = 64, y = 51.5, geste = "clic" },
+  { t = 3.69, x = 49.5, y = 8.8, geste = "clic" },
+  { t = 5.2, x = 41.7, y = 55, geste = "clic" },
+]
+touches = [
+  { touche = "charger", debut = 1.72, fin = 2.07 },
+]
+bulles = [
+  { x = 63.6, y = 47.2, cote = "haut", texte = "Il met le lot sur palettes", debut = 5.89, fin = 10.89 },
+]

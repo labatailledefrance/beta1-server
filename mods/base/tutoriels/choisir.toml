@@ -1,0 +1,32 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Premiers pas"
+ordre = 30
+titre = "Choisir des unités"
+
+[[tutoriel.etapes]]
+texte = "Cliquez sur une unité pour la choisir. Ses ordres possibles s'affichent en bas."
+film = "choisir-1"
+duree = 7
+gestes = [
+  { t = 1.32, x = 41.2, y = 35.3, geste = "clic" },
+]
+bulles = [
+  { x = 41.3, y = 24.3, cote = "haut", texte = "Choisi", debut = 2.11, fin = 4.61 },
+]
+
+[[tutoriel.etapes]]
+texte = "Tenez {touche:maj} et glissez : toutes les unités du rectangle sont choisies."
+film = "choisir-2"
+duree = 8
+gestes = [
+  { t = 1.62, x = 30.3, y = 24.4, geste = "glisser" },
+  { t = 3.35, x = 56.8, y = 50, geste = "aucun" },
+]
+touches = [
+  { touche = "maj", debut = 0.5, fin = 3.65 },
+]
+bulles = [
+  { x = 42.6, y = 27, cote = "haut", texte = "Tous choisis", debut = 3.65, fin = 6.65 },
+]

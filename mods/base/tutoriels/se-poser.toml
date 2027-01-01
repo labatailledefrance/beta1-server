@@ -1,0 +1,27 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Dans les airs"
+ordre = 470
+titre = "Se poser"
+
+[[tutoriel.etapes]]
+texte = "Le bouton Se poser, puis un clic. Un hélicoptère se pose partout où il a la place."
+film = "se-poser-1"
+duree = 20
+gestes = [
+  { t = 1.32, x = 82.8, y = 76.1, geste = "clic" },
+  { t = 3.03, x = 61.3, y = 63.8, geste = "clic" },
+]
+bulles = [
+  { x = 61.3, y = 63.8, cote = "haut", texte = "Il se pose ici", debut = 3.62, fin = 8.62 },
+]
+
+[[tutoriel.etapes]]
+texte = "Un avion a besoin d'une piste et d'un emplacement à sa taille."
+film = "se-poser-2"
+duree = 14
+gestes = [
+  { t = 1.33, x = 82.8, y = 76.1, geste = "clic" },
+  { t = 3.24, x = 77.1, y = 32.4, geste = "clic" },
+]

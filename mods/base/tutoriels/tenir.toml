@@ -1,0 +1,17 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Se déplacer et tenir"
+ordre = 100
+titre = "Tenir la position"
+
+[[tutoriel.etapes]]
+texte = "{touche:tenir} arrête tout de suite vos hommes. Ils gardent la place et se défendent seuls."
+film = "tenir-1"
+duree = 10
+touches = [
+  { touche = "tenir", debut = 2.5, fin = 2.85 },
+]
+bulles = [
+  { x = 64, y = 21.9, cote = "haut", texte = "Ils s'arrêtent", debut = 3.35, fin = 7.35 },
+]

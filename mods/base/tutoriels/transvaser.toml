@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Logistique"
+ordre = 430
+titre = "Passer la cargaison"
+
+[[tutoriel.etapes]]
+texte = "Passer la cargaison, puis un clic sur un autre véhicule : il reprend tout le chargement."
+film = "transvaser-1"
+duree = 13
+gestes = [
+  { t = 2.27, x = 41.7, y = 18.9, geste = "clic" },
+  { t = 3.78, x = 62.7, y = 38, geste = "clic" },
+]
+touches = [
+  { touche = "charger", debut = 0.4, fin = 0.75 },
+]
+bulles = [
+  { x = 62.3, y = 34.5, cote = "haut", texte = "Il reçoit la cargaison", debut = 4.47, fin = 9.47 },
+]

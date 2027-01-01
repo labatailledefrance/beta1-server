@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "En mer"
+ordre = 540
+titre = "Rembarquer"
+
+[[tutoriel.etapes]]
+texte = "Clic droit sur un navire : vos hommes rejoignent la grève et les engins viennent les chercher."
+film = "rembarquer-1"
+duree = 14
+gestes = [
+  { t = 1.62, x = 19.7, y = 31.7, geste = "glisser" },
+  { t = 2.75, x = 23, y = 35.9, geste = "aucun" },
+  { t = 4.38, x = 98, y = 71, geste = "clic-droit" },
+  { t = 6.49, x = 28.4, y = 41.5, geste = "clic" },
+]
+touches = [
+  { touche = "maj", debut = 0.5, fin = 3.05 },
+]
