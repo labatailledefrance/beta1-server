@@ -882,6 +882,7 @@ fn appliquer_ordres(
                 | Consigne::Former { .. }
                 | Consigne::Monter
                 | Consigne::Tirer(_)
+                | Consigne::Grouper(_)
                 | Consigne::Rattacher { .. }
                 | Consigne::NavetteLargage { .. }
                 | Consigne::Transborder { .. }

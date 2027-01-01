@@ -21,6 +21,7 @@ use beta1_server::enregistrement::rejeu::{self, Partie};
 use beta1_server::enregistrement::{self, EnregistrementPlugin};
 use beta1_server::logistique::Depot;
 use beta1_server::reseau::{ReseauPlugin, Shared, listen};
+use beta1_server::sante::{Blessure, Sante};
 use beta1_server::tiles::Publication;
 
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -42,8 +43,20 @@ rayon = 30.0
 stocks = { "gazole-routier" = 1000.0 }
 "#;
 
-fn monde(p: &Arc<Publication>) -> Monde {
-    Monde::new(commun::avec_scenario("essai-admin", SCENARIO), Some(p.clone()), "officiel").unwrap()
+/// Le même, avec un groupe d'infanterie.
+fn avec_un_groupe() -> String {
+    format!(
+        r#"{SCENARIO}[[scenario.groupes]]
+zone = "LAMB93"
+x = 146520.0
+y = 6837520.0
+membres = ["chef-de-groupe", "fusilier", "fusilier", "fusilier"]
+"#
+    )
+}
+
+fn monde(p: &Arc<Publication>, scenario: &str) -> Monde {
+    Monde::new(commun::avec_scenario("essai-admin", scenario), Some(p.clone()), "officiel").unwrap()
 }
 
 /// Une partie, son port du jeu et son panneau.
@@ -54,7 +67,11 @@ struct Essai {
 }
 
 fn lancer(p: &Arc<Publication>) -> Essai {
-    let m = monde(p);
+    lancer_avec(p, SCENARIO)
+}
+
+fn lancer_avec(p: &Arc<Publication>, scenario: &str) -> Essai {
+    let m = monde(p, scenario);
     let (catalogue, affichage) = (m.catalogue.octets().to_vec(), m.catalogue.affichage.octets().to_vec());
     let shared = Arc::new(Shared::new(m.camera(), m.depart(), catalogue, affichage));
     let ici = || TcpListener::bind("127.0.0.1:0").unwrap();
@@ -193,8 +210,12 @@ fn seule_la_page_commande() {
 
 /// Rejoue la partie enregistrée dans `partie` : aucun écart, et tous ces ordres.
 fn rejouer(p: &Arc<Publication>, partie: &Path, threads: usize, ordres: usize) -> u64 {
+    rejouer_avec(p, SCENARIO, (partie, threads, ordres))
+}
+
+fn rejouer_avec(p: &Arc<Publication>, scenario: &str, (partie, threads, ordres): (&Path, usize, usize)) -> u64 {
     let mut partie = Partie::lire(partie).unwrap();
-    let mut m = monde(p);
+    let mut m = monde(p, scenario);
     m.reprise = partie.depart.take().map(Arc::new);
     let mut a = app::app(m, threads, false);
     rejeu::brancher(&mut a, partie).unwrap();
@@ -265,6 +286,43 @@ fn un_stock_ajuste_se_borne_et_se_rejoue() {
     }
 }
 
+/// Ce que dit la santé de chacun.
+fn santes(a: &mut App) -> Vec<Sante> {
+    a.world_mut().query::<&Sante>().iter(a.world()).copied().collect()
+}
+
+/// Un état se restaure pour tous, sans toucher aux autres, et la partie enregistrée se rejoue.
+#[test]
+fn un_etat_se_restaure_pour_tous() {
+    let (p, d) = (commun::ouvrir(&[&[T]]), commun::dossier());
+    let Essai { mut app, page, .. } = lancer_avec(&p, &avec_un_groupe());
+    let partie = enregistrement::commencer(app.world_mut(), &d).unwrap();
+    // De quoi avoir un peu faim et soif.
+    app::avancer_de(&mut app, 20 * 60);
+    let avant = santes(&mut app);
+    assert!(!avant.is_empty() && avant.iter().all(|s| s.faim > 0.0 && s.soif > 0.0), "{avant:?}");
+
+    assert_eq!(page.agir("/api/restaurer", json!({ "etat": "faim" }))["fait"], "Toutes les unités sont restaurées.");
+    app::avancer_de(&mut app, 1);
+    let apres = santes(&mut app);
+    // Une personne mise à jour à ce tick a déjà repris un rien de faim.
+    assert!(apres.iter().zip(&avant).all(|(s, a)| s.faim < a.faim / 10.0 && s.soif >= a.soif), "{apres:?}");
+    page.agir("/api/restaurer", json!({ "etat": "blessures" }));
+    app::avancer_de(&mut app, 1);
+    assert!(santes(&mut app).iter().all(|s| s.blessure == Blessure::Aucune));
+    for (corps, statut) in
+        [(r#"{ "etat": "experience" }"#, 400), (r#"{ "etat": "faim", "unite": 1 }"#, 400), ("{}", 400)]
+    {
+        assert_eq!(page.refus("/api/restaurer", corps), statut, "{corps}");
+    }
+
+    let hash = commun::hash(&app);
+    drop(app);
+    for threads in [1, 8] {
+        assert_eq!(rejouer_avec(&p, &avec_un_groupe(), (&partie, threads, 2)), hash, "{threads} threads");
+    }
+}
+
 /// Ce que le serveur dit à qui le rejoint.
 fn rejoindre(url: &str) -> ServerMessage {
     let (mut ws, _) = tungstenite::connect(url).unwrap();
@@ -325,5 +383,5 @@ fn un_joueur_exclu_l_est_jusqu_a_la_levee() {
     page.agir("/api/lever", json!({ "numero": x["numero"] }));
     assert_eq!(page.refus("/api/lever", &json!({ "numero": x["numero"] }).to_string()), 409);
     assert!(matches!(rejoindre(&url), ServerMessage::Welcome { .. }));
-    assert_eq!(page.refus("/api/liberer", r#"{ "regiment": 1 }"#), 409, "personne ne le tient");
+    assert_eq!(page.refus("/api/liberer", r#"{ "cible": "groupement", "numero": 1 }"#), 409, "personne ne le tient");
 }

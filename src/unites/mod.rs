@@ -178,6 +178,10 @@ const MARGE_PLACE: f32 = 0.5;
 const PERIODE_CHANTIER: u64 = crate::app::secondes(1);
 /// Distance au centre d'un dépôt sous laquelle un véhicule y est arrivé (m), dans son rayon.
 const ARRIVEE_DEPOT: f32 = 30.0;
+/// Longueur de la file, au bout d'un trajet qui ne mène pas au centre du dépôt, où un véhicule à l'arrêt est arrivé (m).
+const FILE_DEPOT: f32 = 200.0;
+/// Vitesse sous laquelle un véhicule est à l'arrêt (m/s).
+const A_L_ARRET: f32 = 0.3;
 /// Distance d'une unité à ravitailler sous laquelle un véhicule s'arrête (m).
 const ARRIVEE_UNITE: f32 = 15.0;
 /// Une unité à ravitailler qui s'éloigne de plus que cela du but du véhicule le déplace (m).
@@ -1077,10 +1081,16 @@ pub(crate) fn relever_marches(
 }
 
 /// Arrivé à un dépôt (position, rayon) par le trajet vers `but` : dans son rayon, près du centre
-/// ou au bout du trajet.
+/// ou au bout du trajet. Le centre d'un port est dans l'eau : tous les trajets finissent au même point de la rive, et qui
+/// y fait la queue, à l'arrêt, est arrivé aussi.
 fn au_depot((pos, rayon): (Pos, f32), m: &Mobile, t: &Trajet, but: Pos) -> bool {
     let d = m.pos.distance(pos);
-    d <= rayon && (d <= ARRIVEE_DEPOT || trajet_fini(t, but))
+    let hors_d_atteinte = || t.arrivee.is_some_and(|a| a.distance(pos) > ARRIVEE_DEPOT);
+    let en_file = || {
+        let [vx, vy] = m.vitesse;
+        t.pour == Some(but) && t.restant(m.pos) <= FILE_DEPOT && vx.hypot(vy) < A_L_ARRET
+    };
+    d <= rayon && (d <= ARRIVEE_DEPOT || trajet_fini(t, but) || (hors_d_atteinte() && en_file()))
 }
 
 /// Les bâtisseurs choisissent leur chantier : ceux dont le chantier vient d'être bâti (ou n'est
@@ -1553,5 +1563,31 @@ mod tests {
         );
         assert_eq!(p.len(), 3);
         assert_eq!(p[2].local, [0.0, -4.0]);
+    }
+}
+
+#[cfg(test)]
+mod essais_du_depot {
+    use std::collections::VecDeque;
+
+    use beta1_common::geo::TileId;
+
+    use super::*;
+    use crate::routes::itineraire::Pas;
+
+    /// Les camions qui font la queue au bord de l'eau sont arrivés ; ceux d'un dépôt qu'on atteint attendent leur tour.
+    #[test]
+    fn la_file_d_un_port_est_arrivee() {
+        let a = |x: f32| Pos { tile: TileId { ix: 146, iy: 6839 }, local: [x, 0.0] };
+        let (port, rive) = (a(0.0), a(100.0));
+        let arrive = |x: f32, vitesse: f32, bout: Pos| {
+            let pas = VecDeque::from([Pas { pos: bout, vitesse: 10.0, revetu: true }]);
+            let t = Trajet { pour: Some(port), pas, arrivee: Some(bout), ..Trajet::default() };
+            au_depot((port, 400.0), &Mobile { pos: a(x), cap: 0.0, vitesse: [vitesse, 0.0] }, &t, port)
+        };
+        assert!(arrive(180.0, 0.0, rive), "à l'arrêt derrière les autres");
+        assert!(!arrive(180.0, 5.0, rive), "il roule encore");
+        assert!(!arrive(390.0, 0.0, rive), "trop loin du bout");
+        assert!(!arrive(180.0, 0.0, a(10.0)), "on atteint le dépôt");
     }
 }

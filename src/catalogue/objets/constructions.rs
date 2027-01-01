@@ -127,7 +127,7 @@ pub struct Construction {
     /// Tour de guet : des unités à pied s'y postent. Un seul niveau, jamais franchissable.
     #[serde(default)]
     pub poste: Option<PosteBati>,
-    /// Incinérateur : on y brûle les corps (A-16) ; un par commune au plus.
+    /// Incinérateur : on y brûle les corps (A-16).
     #[serde(default)]
     pub incinerateur: Option<Incinerateur>,
     /// Fosse commune : elle reçoit les corps (A-16), jusqu'à être pleine ; on ne la démonte pas.

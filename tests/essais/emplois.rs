@@ -8,7 +8,7 @@ use bevy::prelude::*;
 
 use crate::commun;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, ProductionVue};
+use beta1_common::protocol::{Consigne, GesteFile, ProductionVue};
 use beta1_server::app::{self, Monde, Tick, secondes};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::colons::{Colonies, Installes, Logement, Recensement, metier};
@@ -153,7 +153,7 @@ fn chacun_a_son_metier() {
     let lots = raffinerie(&seule).unwrap().lots;
     assert!(lots >= 2 && vue.lots > lots, "{} lots avec eux, {lots} sans", vue.lots);
 
-    let consigne = Consigne::Produire { categorie: commun::indice("raffineries"), rang: 0, recette: None };
+    let consigne = Consigne::Produire { categorie: commun::indice("raffineries"), rang: 0, geste: GesteFile::Vider };
     a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![], consigne });
     app::avancer_de(&mut a, secondes(100));
     assert_eq!((equipe(&a, "raffineries"), raffinerie(&a)), ((0, 0), None));

@@ -27,8 +27,9 @@ const CAMION: u32 = 5;
 
 /// Mod `base` et un mod d'essai : une équipe sanitaire en (-100, 100) de `T`, un GBC 180 à
 /// côté, un site de traitement bâti en (-130, 160), `incinerateur` ou `fosse-commune` ; sans zombie.
-/// Ramassage et traitement d'un corps par seconde, fosse de trois places, pour que l'essai soit court.
-fn catalogue(site: &str) -> Catalogue {
+/// Ramassage et traitement d'un corps par seconde, fosse de trois places, pour que l'essai soit court. `four` : ce que le
+/// mod d'essai ajoute à l'incinérateur.
+fn catalogue(site: &str, four: &str) -> Catalogue {
     let scenario = r#"[scenario]
 graine = 2030
 densite_zombies = 0.0
@@ -52,9 +53,10 @@ x = 146370.0
 y = 6837660.0
 "#
     .replace("SITE", site);
+    let debit = format!("debit = 3600.0\n{four}");
     let objets = [
         ("sante/sante.toml", [("debit_decontamination = 2.0", "debit_decontamination = 60.0")].as_slice()),
-        ("constructions/incinerateur.toml", &[("debit = 60.0", "debit = 3600.0")]),
+        ("constructions/incinerateur.toml", &[("debit = 600.0", debit.as_str())]),
         (
             "constructions/fosse-commune.toml",
             &[("debit = 240.0", "debit = 3600.0"), ("capacite = 500", "capacite = 3")],
@@ -66,13 +68,13 @@ y = 6837660.0
 }
 
 fn monde(threads: usize) -> App {
-    monde_de(threads, "incinerateur")
+    monde_de(threads, "incinerateur", "")
 }
 
-/// Le monde d'essai, avec ce site de traitement.
-fn monde_de(threads: usize, site: &str) -> App {
+/// Le monde d'essai, avec ce site de traitement ([`catalogue`]).
+fn monde_de(threads: usize, site: &str, four: &str) -> App {
     let p = commun::ouvrir(&[&[T]]);
-    let m = Monde::new(catalogue(site), Some(p), "officiel").unwrap();
+    let m = Monde::new(catalogue(site, four), Some(p), "officiel").unwrap();
     let mut a = app::app(m, threads, false);
     app::avancer_de(&mut a, 40);
     a
@@ -139,7 +141,6 @@ fn l_equipe_porte_les_corps_et_l_incinerateur_les_brule() {
     let mut a = monde(1);
     let site = site(&mut a);
     assert!(depot(&mut a).is_some(), "bâti au départ : son dépôt est ouvert");
-    approvisionner(&mut a, "bois", 1000.0);
     tomber(&mut a, &[([-110.0, 210.0], 3), ([-60.0, 140.0], 2), ([150.0, 300.0], 1)]);
     assert_eq!(a.world().resource::<Corps>().total(), 6);
     affecter(&mut a, &EQUIPE, site);
@@ -147,14 +148,13 @@ fn l_equipe_porte_les_corps_et_l_incinerateur_les_brule() {
     // Même celui à 310 m : la portée de base couvre une commune.
     assert_eq!(a.world().resource::<Corps>().total(), 0, "tous ramassés");
     assert_eq!(a.world().resource::<Incineres>().0, 6, "tous brûlés");
-    let bois = a.world().resource::<Catalogue>().id_ressource("bois").unwrap();
-    assert_eq!(depot(&mut a).unwrap().quantite(bois), 1000.0 - 6.0 * 20.0, "20 kg de bois par corps");
     assert!(matches!(ordre(&mut a, 1), Ordre::TraiterCorps { site: s, .. } if s == site), "l'affectation reste");
 }
 
+/// Un four qui a besoin de bois, comme un mod peut en faire.
 #[test]
-fn sans_bois_les_corps_attendent() {
-    let mut a = monde(1);
+fn sans_son_combustible_les_corps_attendent() {
+    let mut a = monde_de(1, "incinerateur", "combustible = { bois = 20.0 }");
     let site = site(&mut a);
     tomber(&mut a, &[([-110.0, 200.0], 2)]);
     affecter(&mut a, &EQUIPE, site);
@@ -166,13 +166,14 @@ fn sans_bois_les_corps_attendent() {
     approvisionner(&mut a, "bois", 100.0);
     app::avancer_de(&mut a, 20 * 5);
     assert_eq!(a.world().resource::<Incineres>().0, 2);
+    let bois = a.world().resource::<Catalogue>().id_ressource("bois").unwrap();
+    assert_eq!(depot(&mut a).unwrap().quantite(bois), 60.0, "20 kg par corps");
 }
 
 #[test]
 fn le_camion_ramene_les_corps() {
     let mut a = monde(1);
     let site = site(&mut a);
-    approvisionner(&mut a, "bois", 1000.0);
     // Un charnier à 250 m de l'incinérateur.
     tomber(&mut a, &[([-130.0, 410.0], 8), ([-120.0, 400.0], 4)]);
     let mut unites = EQUIPE.to_vec();
@@ -191,17 +192,16 @@ fn le_camion_ramene_les_corps() {
     assert_eq!(a.world().resource::<Incineres>().0, 12, "tous brûlés");
 }
 
-/// Tile `T` partagée entre deux communes (x < 0 : Crozon, x ≥ 0 : Roscanvel) : un second
-/// incinérateur est refusé dans une commune qui en a un, et l'équipe ne cherche que dans la
-/// sienne.
+/// Tile `T` partagée entre deux communes (x < 0 : Crozon, x ≥ 0 : Roscanvel) : une commune a
+/// autant d'incinérateurs et de fosses qu'on veut, et l'équipe ne cherche que dans la sienne.
 #[test]
-fn un_incinerateur_par_commune_et_ses_seuls_corps() {
+fn des_incinerateurs_et_les_seuls_corps_de_leur_commune() {
     const CROZON: u32 = 29_042;
     const ROSCANVEL: u32 = 29_238;
     let d = commun::dossier();
     commun::publication_de(&d, &[&[T]], |t| commun::tile_communes(t, CROZON, ROSCANVEL));
     let p = std::sync::Arc::new(beta1_server::tiles::Publication::ouvrir(&d, 4).unwrap());
-    let m = Monde::new(catalogue("incinerateur"), Some(p), "officiel").unwrap();
+    let m = Monde::new(catalogue("incinerateur", ""), Some(p), "officiel").unwrap();
     let mut a = app::app(m, 1, false);
     app::avancer_de(&mut a, 40);
     let site = site(&mut a);
@@ -222,14 +222,13 @@ fn un_incinerateur_par_commune_et_ses_seuls_corps() {
     let mut q = a.world_mut().query::<&Construction>();
     let mut communes: Vec<_> = q.iter(a.world()).map(|c| c.commune).collect();
     communes.sort_unstable();
-    assert_eq!(communes, [Some(CROZON), Some(ROSCANVEL)], "le second à Crozon refusé, celui de Roscanvel posé");
-    // Des fosses communes, autant qu'on veut, même à côté d'un incinérateur.
-    poser(&mut a, "fosse-commune", -200.0);
+    assert_eq!(communes, [Some(CROZON), Some(CROZON), Some(ROSCANVEL)], "deux à Crozon, un à Roscanvel");
+    // Des fosses communes aussi, même à côté.
     poser(&mut a, "fosse-commune", -240.0);
+    poser(&mut a, "fosse-commune", -280.0);
     let mut q = a.world_mut().query::<&Construction>();
-    assert_eq!(q.iter(a.world()).filter(|c| c.commune == Some(CROZON)).count(), 3);
+    assert_eq!(q.iter(a.world()).filter(|c| c.commune == Some(CROZON)).count(), 4);
     // L'équipe de l'incinérateur de Crozon laisse les corps de Roscanvel.
-    approvisionner(&mut a, "bois", 1000.0);
     tomber(&mut a, &[([-100.0, 220.0], 2), ([60.0, 180.0], 3)]);
     affecter(&mut a, &EQUIPE, site);
     app::avancer_de(&mut a, 20 * 60 * 5);
@@ -239,7 +238,7 @@ fn un_incinerateur_par_commune_et_ses_seuls_corps() {
 
 #[test]
 fn une_fosse_pleine_previent_et_ne_se_demonte_pas() {
-    let mut a = monde_de(1, "fosse-commune");
+    let mut a = monde_de(1, "fosse-commune", "");
     let site = site(&mut a);
     tomber(&mut a, &[([-110.0, 210.0], 3), ([-60.0, 140.0], 2)]);
     affecter(&mut a, &EQUIPE, site);
@@ -266,9 +265,8 @@ fn une_fosse_pleine_previent_et_ne_se_demonte_pas() {
 #[test]
 fn bruler_les_corps_pese_plus_que_les_enterrer() {
     let moral = |genre| {
-        let mut a = monde_de(1, genre);
+        let mut a = monde_de(1, genre, "");
         let site = site(&mut a);
-        approvisionner(&mut a, "bois", 1000.0);
         let mut q = a.world_mut().query::<&mut Sante>();
         q.iter_mut(a.world_mut()).for_each(|mut s| s.moral = 0.5);
         tomber(&mut a, &[([-60.0, 140.0], 3)]);
@@ -291,7 +289,6 @@ fn la_fumee_attire_les_zombies_selon_le_vent() {
     let attire = |corps: f32, vent: [i8; 2]| {
         let mut a = monde(1);
         commun::meteo(&mut a, MeteoLocale { vent, ..MeteoLocale::CALME });
-        approvisionner(&mut a, "bois", 1000.0);
         approvisionner(&mut a, "corps", corps);
         let genre = a.world().resource::<Catalogue>().id_zombie("ordinaire").unwrap();
         let (local, e) = ([400.0, -300.0], a.world().resource::<TilesActives>().0[&T]);
@@ -317,10 +314,9 @@ fn meme_hash_a_1_et_4_threads() {
 /// Même hash à 1 et 4 threads, avec ce site.
 fn meme_hash(genre: &str) {
     let hash = |threads| {
-        let mut a = monde_de(threads, genre);
+        let mut a = monde_de(threads, genre, "");
         commun::hacher_a_chaque_tick(&mut a);
         let site = site(&mut a);
-        approvisionner(&mut a, "bois", 1000.0);
         tomber(&mut a, &[([-130.0, 400.0], 6), ([-60.0, 140.0], 2)]);
         let mut unites = EQUIPE.to_vec();
         unites.push(CAMION);

@@ -25,6 +25,7 @@ use crate::determinisme::{Hachage, StateHash, hacher};
 use crate::dissuasion::{Connectes, RequeteRecue, RequetesLues};
 use crate::logistique::AjustementStock;
 use crate::meteo::{self, Horloge};
+use crate::sante::Restauration;
 use crate::sauvegarde::{self, Entete, reprise::Reprise};
 use crate::unites::ReceptionOrdres;
 
@@ -66,7 +67,7 @@ pub struct Ecart {
 /// Ce que donne un rejeu.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Bilan {
-    /// Ordres, demandes, voix et ajustements de stock rejoués.
+    /// Ordres, demandes, voix, ajustements de stock et restaurations rejoués.
     pub ordres: usize,
     /// Repères retrouvés.
     pub reperes: usize,
@@ -141,6 +142,7 @@ fn rejouer(
     mut requetes: MessageWriter<RequeteRecue>,
     mut connectes: MessageWriter<Connectes>,
     mut ajustements: MessageWriter<AjustementStock>,
+    mut restaurations: MessageWriter<Restauration>,
 ) {
     let voulu = |b: &Bloc| matches!(b, Bloc::Entrees { tick: t, .. } if *t == tick.0);
     while let Some(Bloc::Entrees { liste, .. }) = rejeu.retirer(voulu) {
@@ -164,6 +166,10 @@ fn rejouer(
                 Entree::Ajustement(a) => {
                     rejeu.bilan.ordres += 1;
                     ajustements.write(a);
+                }
+                Entree::Restauration(x) => {
+                    rejeu.bilan.ordres += 1;
+                    restaurations.write(x);
                 }
             }
         }

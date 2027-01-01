@@ -15,6 +15,7 @@ use super::parcours::ParcoursSuivis;
 use super::serrer::Terrain;
 use super::{Affectation, Cible, Membres, OrdreRecu, Organigramme, durable, retirer};
 use crate::app::Tick;
+use crate::groupements::Regrouper;
 use crate::unites::{Mobile, OrdreJoueur, ReglerTir, Unite};
 
 /// Ordres à des unités, dans l'ordre où elles les reçoivent.
@@ -37,12 +38,22 @@ struct EtatMajor<'a, 'w, 's> {
     affectations: Vec<Affectation>,
     /// Consignes de tir à régler.
     reglages: Vec<ReglerTir>,
+    /// Gestes sur les groupements tactiques.
+    regroupements: Vec<Regrouper>,
 }
 
 impl EtatMajor<'_, '_, '_> {
     /// Ceux de `liste` qui peuvent être d'une formation.
     fn connues(&self, liste: &[u32]) -> Vec<u32> {
         liste.iter().copied().filter(|u| self.connues.contains(u)).collect()
+    }
+
+    /// Tous ceux à qui `cible` s'adresse, même sous un ordre propre.
+    fn tous(&self, cible: &Cible) -> Vec<u32> {
+        match cible {
+            Cible::Formation(n) => self.organigramme.unites(*n, &self.membres),
+            Cible::Unites(liste) => self.connues(liste),
+        }
     }
 
     /// Consigne en cours de la formation `n`, si elle dure : ce que prend qui la rejoint.
@@ -113,11 +124,11 @@ impl EtatMajor<'_, '_, '_> {
             (_, c @ (Consigne::Mobiliser { .. } | Consigne::Produire { .. })) => sortie.push((Vec::new(), c.clone())),
             // Un réglage de tir ne change l'ordre de personne, et va aussi à qui a un ordre propre.
             (cible, Consigne::Tirer(consigne)) => {
-                let unites = match cible {
-                    Cible::Formation(n) => self.organigramme.unites(*n, &self.membres),
-                    Cible::Unites(liste) => self.connues(liste),
-                };
-                self.reglages.push(ReglerTir { unites, consigne: *consigne });
+                self.reglages.push(ReglerTir { unites: self.tous(cible), consigne: *consigne });
+            }
+            // Un groupement est à côté de l'organigramme : personne ne change d'ordre ni de chef.
+            (cible, Consigne::Grouper(geste)) => {
+                self.regroupements.push(Regrouper { unites: self.tous(cible), geste: geste.clone() });
             }
             (Cible::Formation(n), Consigne::Detacher) => {
                 self.organigramme.detacher(*n);
@@ -234,7 +245,11 @@ pub(super) fn decomposer(
     (mut organigramme, mut suivis): (ResMut<Organigramme>, ResMut<ParcoursSuivis>),
     (unites, constitues, sieges): (Query<(&Unite, Option<&Mobile>)>, Constitues, Sieges),
     mut ordres: MessageWriter<OrdreJoueur>,
-    (mut affectations, mut reglages): (MessageWriter<Affectation>, MessageWriter<ReglerTir>),
+    (mut affectations, mut reglages, mut regroupements): (
+        MessageWriter<Affectation>,
+        MessageWriter<ReglerTir>,
+        MessageWriter<Regrouper>,
+    ),
 ) {
     let recus: Vec<&OrdreRecu> = lus.read().collect();
     if recus.is_empty() && organigramme.arrivees.is_empty() {
@@ -257,6 +272,7 @@ pub(super) fn decomposer(
         connues,
         affectations: Vec::new(),
         reglages: Vec::new(),
+        regroupements: Vec::new(),
     };
     // Mises à terre, ou levées, au tick d'avant : elles suivent leur formation.
     if !arrivees.is_empty() {
@@ -289,4 +305,5 @@ pub(super) fn decomposer(
     }
     affectations.write_batch(e.affectations);
     reglages.write_batch(e.reglages);
+    regroupements.write_batch(e.regroupements);
 }

@@ -6,7 +6,7 @@ use bevy::prelude::*;
 
 use crate::commun;
 use beta1_common::geo::{Pos, TileId, ZONE_STRIDE};
-use beta1_common::protocol::{Consigne, EtatProduction, GenreAlerte, ProductionVue};
+use beta1_common::protocol::{Consigne, EtatProduction, GenreAlerte, GesteFile, ProductionVue, TacheVue};
 use beta1_server::app::{self, Monde, secondes};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::lieux::Lieux;
@@ -121,6 +121,11 @@ fn site(a: &App, categorie: &str) -> Option<ProductionVue> {
     vue.into_iter().find(|s| s.categorie == commun::indice(categorie))
 }
 
+/// Part faite de sa tâche en cours.
+fn fait(s: &ProductionVue) -> u8 {
+    s.file.first().map_or(0, |t: &TacheVue| t.avancement)
+}
+
 /// Quantité de cette ressource aux dépôts autour de `p`.
 fn stock(a: &mut App, p: Pos, ressource: &str) -> f32 {
     let r = a.world().resource::<Catalogue>().id_ressource(ressource).unwrap();
@@ -132,12 +137,24 @@ fn manque(a: &App, ressource: &str) -> EtatProduction {
     EtatProduction::Manque(a.world().resource::<Catalogue>().id_ressource(ressource).unwrap().0)
 }
 
-/// Un joueur choisit ce que fait l'usine.
-fn choisir(a: &mut App, recette: Option<&str>) {
-    let recettes = a.world().resource::<Catalogue>().recettes();
-    let recette = recette.map(|n| recettes.iter().position(|r| r.id == n).unwrap() as u16);
-    let consigne = Consigne::Produire { categorie: commun::indice("armement"), rang: 0, recette };
+/// Un joueur change la file de l'usine.
+fn ordonner(a: &mut App, geste: GesteFile) {
+    let consigne = Consigne::Produire { categorie: commun::indice("armement"), rang: 0, geste };
     a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![], consigne });
+}
+
+/// L'indice d'une recette.
+fn recette(a: &App, id: &str) -> u16 {
+    a.world().resource::<Catalogue>().recettes().iter().position(|r| r.id == id).unwrap() as u16
+}
+
+/// Un joueur choisit ce que fait l'usine, et rien d'autre.
+fn choisir(a: &mut App, recette: Option<&str>) {
+    let recette = recette.map(|id| self::recette(a, id));
+    ordonner(a, GesteFile::Vider);
+    if let Some(recette) = recette {
+        ordonner(a, GesteFile::Ajouter { recette, lots: 0 });
+    }
 }
 
 fn genres(a: &App) -> Vec<GenreAlerte> {
@@ -153,7 +170,7 @@ fn une_raffinerie_raffine_d_elle_meme() {
     app::avancer_de(&mut a, secondes(35));
     let s = site(&a, "raffineries").unwrap();
     assert_eq!((s.lots, s.etat), (0, EtatProduction::Marche));
-    assert!((100..200).contains(&s.avancement), "la moitié du lot : {}", s.avancement);
+    assert!((100..200).contains(&fait(&s)), "la moitié du lot : {}", fait(&s));
     assert_eq!(stock(&mut a, RAFFINERIE, "gazole-routier"), 0.0, "rien avant la fin du lot");
     app::avancer_de(&mut a, secondes(40));
     assert_eq!(site(&a, "raffineries").unwrap().lots, 1);
@@ -162,7 +179,7 @@ fn une_raffinerie_raffine_d_elle_meme() {
     app::avancer_de(&mut a, secondes(75));
     let s = site(&a, "raffineries").unwrap();
     assert_eq!((s.lots, s.etat), (1, manque(&a, "petrole-brut")));
-    assert!((120..135).contains(&s.avancement), "ce qui est fait reste fait : {}", s.avancement);
+    assert!((120..135).contains(&fait(&s)), "ce qui est fait reste fait : {}", fait(&s));
     assert!(stock(&mut a, RAFFINERIE, "petrole-brut") < 0.01);
     assert!(genres(&a).contains(&GenreAlerte::UsineArretee));
 }
@@ -197,13 +214,31 @@ fn une_usine_fait_ce_qu_on_lui_demande() {
     app::avancer_de(&mut a, secondes(75));
     let s = site(&a, "armement").unwrap();
     assert_eq!((s.lots, s.etat), (1, manque(&a, "cuivre")));
-    assert!((120..135).contains(&s.avancement), "{}", s.avancement);
+    assert!((120..135).contains(&fait(&s)), "{}", fait(&s));
     assert!(stock(&mut a, USINE, "acier") > 10.0);
     assert_eq!(stock(&mut a, USINE, "pieces-detachees"), 0.0);
     choisir(&mut a, None);
     app::avancer_de(&mut a, secondes(15));
     assert_eq!(site(&a, "armement"), None);
     assert!(!genres(&a).contains(&GenreAlerte::UsineArretee));
+}
+
+/// Une file se fait dans l'ordre, tant de lots de chaque ; finie, l'usine s'arrête.
+#[test]
+fn une_usine_suit_sa_file() {
+    let mut a = monde((10, r#""acier" = 60.0, "cuivre" = 30.0, "gazole-routier" = 40.0"#), RIEN, 1);
+    let [chenilles, pieces] = ["chenilles", "pieces-detachees"].map(|id| recette(&a, id));
+    ordonner(&mut a, GesteFile::Ajouter { recette: pieces, lots: 1 });
+    ordonner(&mut a, GesteFile::Ajouter { recette: chenilles, lots: 1 });
+    ordonner(&mut a, GesteFile::Deplacer { place: 1, recette: chenilles, vers: 0 });
+    app::avancer_de(&mut a, secondes(5));
+    let file = |a: &App| site(a, "armement").map(|s| s.file.iter().map(|t| (t.recette, t.lots)).collect::<Vec<_>>());
+    assert_eq!(file(&a), Some(vec![(chenilles, 1), (pieces, 1)]));
+    app::avancer_de(&mut a, secondes(70));
+    assert_eq!((stock(&mut a, USINE, "chenilles"), file(&a)), (2.0, Some(vec![(pieces, 1)])));
+    app::avancer_de(&mut a, secondes(140));
+    assert!(stock(&mut a, USINE, "pieces-detachees") > 0.0);
+    assert_eq!((stock(&mut a, USINE, "chenilles"), file(&a)), (2.0, None), "plus rien à faire");
 }
 
 /// Sans courant ni gazole pour ses groupes, une usine tenue ne touche pas à ses matières.
@@ -213,7 +248,7 @@ fn sans_courant_rien_ne_se_fait() {
     choisir(&mut a, Some("chenilles"));
     app::avancer_de(&mut a, secondes(45));
     let s = site(&a, "armement").unwrap();
-    assert_eq!((s.lots, s.avancement, s.etat), (0, 0, EtatProduction::SansCourant));
+    assert_eq!((s.lots, fait(&s), s.etat), (0, 0, EtatProduction::SansCourant));
     assert_eq!(stock(&mut a, USINE, "acier"), 30.0);
     assert!(!genres(&a).contains(&GenreAlerte::UsineArretee), "l'alerte du courant suffit");
 }

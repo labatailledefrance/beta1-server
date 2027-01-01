@@ -92,6 +92,16 @@ impl Etat {
         v.map_err(|e| format!("section « {nom} » : {e}"))
     }
 
+    /// Écrit la section `nom`, à la place de ce qu'elle contient : pour les migrations.
+    pub fn poser<T: Sauver>(&mut self, nom: &'static str, valeur: &T) {
+        self.0.insert(nom.into(), Section::de(valeur));
+    }
+
+    /// La section `nom` existe.
+    pub fn contient(&self, nom: &str) -> bool {
+        self.0.contains_key(nom)
+    }
+
     /// Noms des sections qui ne sont pas les mêmes dans `autre`.
     pub fn differences(&self, autre: &Etat) -> Vec<String> {
         let mut noms: Vec<&Cow<'static, str>> = self.0.keys().chain(autre.0.keys()).collect();

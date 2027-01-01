@@ -239,6 +239,7 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Larguer { .. }
         | Consigne::Detacher
         | Consigne::Tirer(_)
+        | Consigne::Grouper(_)
         | Consigne::Rattacher { .. }
         | Consigne::Emballer { .. }
         | Consigne::Deballer { .. }
@@ -494,7 +495,11 @@ impl Organigramme {
                 let cap = cap.unwrap_or_else(|| self.formations.get(&n).map_or(NORD, |f| f.cap));
                 self.repartir(n, *but, cap, tick, membres, sortie);
             }
-            Consigne::Detacher | Consigne::Rattacher { .. } | Consigne::Tirer(_) | Consigne::Monter => {}
+            Consigne::Detacher
+            | Consigne::Rattacher { .. }
+            | Consigne::Tirer(_)
+            | Consigne::Grouper(_)
+            | Consigne::Monter => {}
             // Une navette est l'ordre d'engins de débarquement ou d'avions, pas d'une formation à terre.
             Consigne::NavetteLargage { .. } | Consigne::Transborder { .. }
                 if self.formations.get(&n).is_none_or(|f| f.echelon.a_terre()) => {}

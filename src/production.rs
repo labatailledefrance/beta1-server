@@ -1,7 +1,7 @@
 //! Production des usines et des raffineries (A-09), arrivages des ports d'outre-mer (G-03).
 //!
 //! - Un **site** est un lieu dont le type a des recettes. S'il n'en a qu'une (le raffinage), il s'y met de
-//!   lui-même ; s'il en a plusieurs, le joueur choisit ([`Consigne::Produire`]), et le choix dure.
+//!   lui-même, sans fin. Il suit sa **file** ([`file`]), que les joueurs changent ([`Consigne::Produire`]).
 //! - Il produit **lot après lot**, tant qu'il est tenu et alimenté ([`Courant`]) : chaque lot prend ses intrants
 //!   aux dépôts de l'emprise à mesure qu'il avance, et rend ses produits d'un coup au dépôt du site. Une matière
 //!   qui manque l'arrête ; rien de ce qui est fait n'est perdu.
@@ -36,6 +36,10 @@ use crate::lieux::{Lieux, Tenue};
 use crate::logistique::{Demande, Demandeur, Livraison, MisesAuSol, Service, StocksDeLieu};
 use crate::unites::{OrdreJoueur, ReceptionOrdres};
 
+mod file;
+
+use file::{File, Tache};
+
 /// Période de la mise à jour des sites (ticks) : 10 s.
 const PERIODE: u64 = secondes(10);
 /// Part d'un lot qui vaut le tout : les livraisons s'arrondissent.
@@ -43,19 +47,15 @@ const PRESQUE: f32 = 0.999;
 /// Allure au plus que sa garnison donne à un site, en parts de celle qu'elle lui donne juste au complet.
 const ALLURE_MAX: f32 = 2.0;
 
-/// Un site qui a une production choisie.
+/// Un site qui a eu quelque chose à faire ; sa file finie, il reste.
 #[derive(Debug, Clone, PartialEq)]
 struct Site {
-    /// Sa recette (indice dans celles du catalogue).
-    recette: u16,
-    /// Part de chaque intrant déjà reçue pour le lot en cours, dans l'ordre de la recette, de 0 à 1.
-    recus: Vec<f32>,
+    /// Ce qu'il a à faire.
+    file: File,
     /// Lots finis, toutes recettes confondues.
     lots: u32,
     /// Où il en est.
     etat: EtatProduction,
-    /// L'engin de ce lot est fini, et proposé : il n'a pas encore de place.
-    propose: bool,
     /// Tick où le dernier engin est sorti.
     sorti: Option<u64>,
     /// Colons qui y travaillent, et ceux d'entre eux qui sont du métier.
@@ -101,38 +101,23 @@ impl Sauver for EtatProduction {
 }
 
 crate::etat::format::sauver_struct!(EnginAPlacer { lieu, pos, recette });
-crate::etat::format::sauver_struct!(Site { recette, recus, lots, etat, propose, sorti, ouvriers });
+crate::etat::format::sauver_struct!(Site { file, lots, etat, sorti, ouvriers });
 
 impl Site {
-    /// Il entame un lot de `recette`.
-    fn nouveau(recette: IdRecette, r: &Recette, lots: u32) -> Site {
-        Site {
-            recette: recette.0,
-            recus: vec![0.0; r.intrants.len()],
-            lots,
-            etat: EtatProduction::SansGarnison,
-            propose: false,
-            sorti: None,
-            ouvriers: [0; 2],
-        }
+    fn nouveau(file: File) -> Site {
+        Site { file, lots: 0, etat: EtatProduction::SansGarnison, sorti: None, ouvriers: [0; 2] }
     }
 
-    /// Part faite du lot : celle de l'intrant le moins servi.
-    fn avancement(&self) -> f32 {
-        self.recus.iter().copied().fold(1.0, f32::min)
-    }
-
-    /// Le lot est rendu : le suivant commence.
-    fn rendre(&mut self) {
-        self.recus.fill(0.0);
+    /// Le lot de la tâche `place` est rendu. Rend sa recette.
+    fn rendre(&mut self, place: usize) -> Option<IdRecette> {
         self.lots = self.lots.saturating_add(1);
-        self.propose = false;
+        self.file.rendre(place)
     }
+}
 
-    /// Jusqu'où le lot ira en une période, à cette allure.
-    fn cible(&self, r: &Recette, allure: f32) -> f32 {
-        (self.avancement() + PERIODE as f32 / ticks_de(r.duree).max(1) as f32 * allure).min(1.0)
-    }
+/// Jusqu'où le lot de `t` ira en une période, à cette allure.
+fn cible(t: &Tache, r: &Recette, allure: f32) -> f32 {
+    (t.avancement() + PERIODE as f32 / ticks_de(r.duree).max(1) as f32 * allure).min(1.0)
 }
 
 /// Ce que produit chaque site, par l'indice de son lieu.
@@ -149,7 +134,7 @@ impl Production {
     /// Au départ : les sites qui n'ont qu'une recette s'y mettent.
     fn depart(catalogue: &Catalogue, lieux: &Lieux) -> Production {
         let seule = |(k, t): (u32, &TypeLieu)| match t.recettes[..] {
-            [r] => Some((k, Site::nouveau(r, catalogue.recette(r)?, 0))),
+            [r] => Some((k, Site::nouveau(File::sans_fin(r, catalogue.recette(r)?)))),
             _ => None,
         };
         let sites: BTreeMap<u32, Site> = lieux.types(catalogue).filter_map(seule).collect();
@@ -160,17 +145,22 @@ impl Production {
     /// Ce qu'en voit le client.
     pub fn vue(&self, lieux: &Lieux) -> Vec<ProductionVue> {
         let vue = |(&k, s): (&u32, &Site)| {
-            let ((categorie, rang), avancement) = (lieux.rang(k)?, (s.avancement() * 255.0) as u8);
+            let (categorie, rang) = lieux.rang(k)?;
             let [ouvriers, qualifies] = s.ouvriers;
-            let (recette, etat, lots) = (s.recette, s.etat, s.lots);
-            Some(ProductionVue { categorie, rang, recette, etat, avancement, lots, ouvriers, qualifies })
+            let (file, etat, lots) = (s.file.vue(), s.etat, s.lots);
+            Some(ProductionVue { categorie, rang, etat, file, lots, ouvriers, qualifies })
         };
-        self.sites.iter().filter_map(vue).take(MAX_GARNISONS).collect()
+        self.au_travail().filter_map(vue).take(MAX_GARNISONS).collect()
     }
 
-    /// Où en est chaque site.
+    /// Les sites qui ont quelque chose à faire.
+    fn au_travail(&self) -> impl Iterator<Item = (&u32, &Site)> {
+        self.sites.iter().filter(|(_, s)| !s.file.vide())
+    }
+
+    /// Où en est chaque site qui a quelque chose à faire.
     pub fn etats(&self) -> impl Iterator<Item = EtatProduction> + '_ {
-        self.sites.values().map(|s| s.etat)
+        self.au_travail().map(|(_, s)| s.etat)
     }
 
     /// Change avec [`Self::vue`].
@@ -180,12 +170,14 @@ impl Production {
 
     /// Sites tenus et alimentés qu'une matière qui manque arrête, et où.
     pub fn arretes<'a>(&'a self, lieux: &'a Lieux) -> impl Iterator<Item = (u32, Pos)> + 'a {
-        self.sites(lieux, |s| matches!(s.etat, EtatProduction::Manque(_)))
+        self.sites(lieux, |s| !s.file.vide() && matches!(s.etat, EtatProduction::Manque(_)))
     }
 
     /// Sites dont l'engin fini attend un équipage ou une place, et où.
     pub fn en_attente<'a>(&'a self, lieux: &'a Lieux) -> impl Iterator<Item = (u32, Pos)> + 'a {
-        self.sites(lieux, |s| matches!(s.etat, EtatProduction::SansEquipage | EtatProduction::SansPlace))
+        self.sites(lieux, |s| {
+            !s.file.vide() && matches!(s.etat, EtatProduction::SansEquipage | EtatProduction::SansPlace)
+        })
     }
 
     /// Sites d'où un engin neuf est sorti il y a moins de `duree` ticks, et où.
@@ -259,28 +251,21 @@ impl Plugin for ProductionPlugin {
     }
 }
 
-/// Les choix des joueurs : une recette que ce type de lieu sait faire, ou l'arrêt. Changer perd le lot entamé.
+/// Les gestes des joueurs sur les files : seules les recettes que ce type de lieu sait faire y entrent.
 fn choisir(
     (tick, catalogue, lieux): (Res<Tick>, Res<Catalogue>, Res<Lieux>),
     mut lus: MessageReader<OrdreJoueur>,
     mut production: ResMut<Production>,
 ) {
     for o in lus.read() {
-        let Consigne::Produire { categorie, rang, recette } = o.consigne else { continue };
+        let Consigne::Produire { categorie, rang, geste } = o.consigne else { continue };
         let Some(k) = lieux.indice(categorie, rang) else { continue };
-        let avant = production.sites.get(&k).map(|s| (s.recette, s.lots));
-        let change = match recette.map(IdRecette) {
-            None => production.sites.remove(&k).is_some(),
-            Some(r) if avant.is_some_and(|(x, _)| x == r.0) => false,
-            Some(r) => {
-                let sait = lieux.genre(&catalogue, k).is_some_and(|t| t.recettes.binary_search(&r).is_ok());
-                let Some(x) = catalogue.recette(r).filter(|_| sait) else { continue };
-                info!("{} : production de « {} »", lieux.nom(k), x.id);
-                production.sites.insert(k, Site::nouveau(r, x, avant.map_or(0, |x| x.1)));
-                true
-            }
-        };
-        if change {
+        let Some(genre) = lieux.genre(&catalogue, k) else { continue };
+        let recette = |r| catalogue.recette(r).filter(|_| genre.recettes.binary_search(&r).is_ok());
+        let mut site = production.sites.get(&k).cloned().unwrap_or_else(|| Site::nouveau(File::default()));
+        if site.file.changer(geste, recette) {
+            info!("{} : file de production changée", lieux.nom(k));
+            production.sites.insert(k, site);
             production.version = tick.0.max(1);
         }
     }
@@ -308,14 +293,15 @@ fn demander(
         return;
     }
     let lieux = &courant.tenue.lieux;
-    for (&k, s) in production.sites.iter().filter(|(k, _)| courant.en_service(**k)) {
+    for (&k, s) in production.au_travail().filter(|(k, _)| courant.en_service(**k)) {
         let (Some(pos), Some(genre)) = (lieux.position(k), lieux.genre(&catalogue, k)) else { continue };
-        let Some(r) = catalogue.recette(IdRecette(s.recette)) else { continue };
-        if !s.propose {
+        let Some(t) = s.file.en_cours() else { continue };
+        let Some(r) = catalogue.recette(IdRecette(t.recette)) else { continue };
+        if !t.propose {
             embauches.write(Embauche { lieu: k, novices: true });
         }
-        let cible = s.cible(r, allure(&courant.tenue, &emplois, k));
-        for (&(ressource, q), recu) in r.intrants.iter().zip(&s.recus) {
+        let cible = cible(t, r, allure(&courant.tenue, &emplois, k));
+        for (&(ressource, q), recu) in r.intrants.iter().zip(&t.recus) {
             let (demandeur, quantite) = (Demandeur::Usine(k), q * (cible - recu));
             demandes.write(Demande { demandeur, pos, ressource, secours: None, quantite, portee: genre.rayon });
         }
@@ -339,20 +325,33 @@ fn sortir(
         if equipage > 0 {
             equipages.write(EquipagePris { lieu, nombre: equipage });
         }
-        // Une autre recette choisie entre-temps : son lot, à elle, n'est pas fini.
+        // Sa tâche a pu être retirée entre-temps : aucune autre n'est finie.
         let production = &mut *production;
         let Some(s) = production.sites.get_mut(&lieu) else { continue };
         s.sorti = Some(tick.0);
-        if s.propose {
-            s.rendre();
+        if let Some(place) = s.file.proposee() {
             s.etat = EtatProduction::Marche;
-            let produits = catalogue.recette(IdRecette(s.recette)).map(|r| r.produits.clone()).unwrap_or_default();
+            let recette = s.rendre(place).and_then(|r| catalogue.recette(r));
+            let produits = recette.map(|r| r.produits.clone()).unwrap_or_default();
             if !produits.is_empty() {
                 depots.write(StocksDeLieu { lieu, stock: produits.into() });
             }
         }
         production.version = tick.0.max(1);
     }
+}
+
+/// Le lot reçoit ses ressources ; la première dont rien n'est venu, alors qu'il en fallait pour atteindre `cible`.
+fn recevoir(t: &mut Tache, r: &Recette, cible: f32, recu: impl Fn(u16) -> f32) -> Option<u16> {
+    let mut manque = None;
+    for (&(ressource, q), part) in r.intrants.iter().zip(&mut t.recus) {
+        let recu = recu(ressource.0);
+        if recu == 0.0 && *part < cible {
+            manque = manque.or(Some(ressource.0));
+        }
+        *part = (*part + recu / q).min(1.0);
+    }
+    manque
 }
 
 /// Ce que les dépôts ont donné au même tick : les lots avancent, et finis, se déposent.
@@ -374,42 +373,36 @@ fn produire(
         return;
     }
     let mut sites = production.sites.clone();
-    for (&k, s) in &mut sites {
+    for (&k, s) in sites.iter_mut().filter(|(_, s)| !s.file.vide()) {
         s.etat = match (courant.tenue.tenu(k), courant.alimente(k)) {
             (false, _) => EtatProduction::SansGarnison,
             (_, false) => EtatProduction::SansCourant,
             _ => EtatProduction::Marche,
         };
         s.ouvriers = emplois.0.get(&k).map_or([0; 2], |e| [e.ouvriers, e.qualifies]);
-        let Some(r) = catalogue.recette(IdRecette(s.recette)).filter(|_| s.etat == EtatProduction::Marche) else {
-            continue;
-        };
-        let cible = s.cible(r, allure(&courant.tenue, &emplois, k));
-        for (&(ressource, q), part) in r.intrants.iter().zip(&mut s.recus) {
-            let recu = recus.get(&(k, ressource.0)).copied().unwrap_or(0.0);
-            // Rien n'est venu de ce qu'il fallait : le premier qui manque se dit.
-            if recu == 0.0 && *part < cible && s.etat == EtatProduction::Marche {
-                s.etat = EtatProduction::Manque(ressource.0);
-            }
-            *part = (*part + recu / q).min(1.0);
+        let Some(t) = s.file.en_cours_mut().filter(|_| s.etat == EtatProduction::Marche) else { continue };
+        let Some(r) = catalogue.recette(IdRecette(t.recette)) else { continue };
+        let cible = cible(t, r, allure(&courant.tenue, &emplois, k));
+        if let Some(manque) = recevoir(t, r, cible, |x| recus.get(&(k, x)).copied().unwrap_or(0.0)) {
+            s.etat = EtatProduction::Manque(manque);
         }
-        if s.avancement() < PRESQUE {
+        if t.avancement() < PRESQUE {
             continue;
         }
         let Some((neuf, pos)) = r.engin.zip(courant.tenue.lieux.position(k)) else {
-            s.rendre();
+            s.rendre(0);
             depots.write(StocksDeLieu { lieu: k, stock: r.produits.clone().into() });
             continue;
         };
         // Proposé à la période d'avant, et encore là : personne ne lui a trouvé de place.
         s.etat = match equipe(&courant.tenue, k, neuf.equipage) {
             false => EtatProduction::SansEquipage,
-            true if s.propose => EtatProduction::SansPlace,
+            true if t.propose => EtatProduction::SansPlace,
             true => EtatProduction::Marche,
         };
         if s.etat != EtatProduction::SansEquipage {
-            engins.write(EnginAPlacer { lieu: k, pos, recette: s.recette });
-            s.propose = true;
+            engins.write(EnginAPlacer { lieu: k, pos, recette: t.recette });
+            t.propose = true;
         }
     }
     if sites != production.sites {

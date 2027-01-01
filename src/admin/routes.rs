@@ -18,6 +18,7 @@ use super::Administration;
 use super::depots::{Ajuster, Recherche};
 use super::http::{Reponse, Requete};
 use super::joueurs::{Annonce, Exclure, Lever, Liberer};
+use super::unites::Restaurer;
 
 /// En-tête où la page joint le jeton.
 pub const ENTETE_JETON: &str = "x-lbdf-jeton";
@@ -76,6 +77,7 @@ impl Poste {
         match chemin {
             "/api/depots" => faire(corps, |x: Recherche| a.chercher(&x)),
             "/api/stock" => faire(corps, |x: Ajuster| a.ajuster(&x)),
+            "/api/restaurer" => faire(corps, |x: Restaurer| a.restaurer(&x)),
             "/api/exclure" => faire(corps, |x: Exclure| a.exclure(&x)),
             "/api/lever" => faire(corps, |x: Lever| a.lever(&x)),
             "/api/liberer" => faire(corps, |x: Liberer| a.liberer(&x)),

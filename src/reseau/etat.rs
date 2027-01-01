@@ -18,9 +18,9 @@ use beta1_common::catalogue::Charge;
 use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::protocol::{
     AeronefVue, AlerteVue, BatimentVue, CaleVue, CargaisonVue, CorpsTile, DegatsTile, EtapeFret, ExplosionVue, FeuTile,
-    FretVue, HabitantsTile, MAX_CALES, MAX_LOGEMENTS_TILE, MAX_LOTS, MAX_PASSAGERS_VUS, MAX_TRAVERSEES, MunitionVue,
-    NavireVue, ObjetEnFeu, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, Tournee, TrainVue,
-    TraverseeVue, cap_octet,
+    FretVue, GroupementVue, HabitantsTile, MAX_CALES, MAX_LOGEMENTS_TILE, MAX_LOTS, MAX_PASSAGERS_VUS, MAX_TRAVERSEES,
+    MunitionVue, NavireVue, ObjetEnFeu, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue,
+    Tournee, TrainVue, TraverseeVue, cap_octet,
 };
 
 use super::depots::{VueDepots, voir_depots};
@@ -650,6 +650,8 @@ struct Versions {
     epaves: Arc<(u64, Vec<beta1_common::protocol::EpaveVue>)>,
     /// Consignes de tir, au tick où l'une d'elles a changé ; 0 tant qu'il n'y en a pas eu.
     consignes_tir: Arc<(u64, Vec<beta1_common::protocol::ConsigneTirVue>)>,
+    /// Groupements tactiques, à leur version.
+    groupements: Arc<(u64, Vec<GroupementVue>)>,
     /// Feu des tiles où il est passé, à portée d'une vue.
     feux: Feux,
     /// Corps des tiles qui en ont eu.
@@ -712,7 +714,7 @@ fn broadcast_state(
         (Res<Colonies>, Res<Passants>),
         Res<Poches>,
     ),
-    (courant, production): (Courant, Res<Production>),
+    (courant, production, groupements): (Courant, Res<Production>, Res<crate::groupements::Groupements>),
     mut versions: Local<Versions>,
 ) {
     let v = &mut *versions;
@@ -743,6 +745,9 @@ fn broadcast_state(
     }
     if v.production.0 != production.version() {
         v.production = Arc::new((production.version(), production.vue(&tenue.lieux)));
+    }
+    if v.groupements.0 != groupements.version() {
+        v.groupements = Arc::new((groupements.version(), groupements.vues()));
     }
     let version = degats.version.max(gravats.version).max(abattis.version);
     if version != v.degats.0 {
@@ -797,6 +802,7 @@ fn broadcast_state(
         pistes: pistes.vues.clone(),
         epaves: v.epaves.clone(),
         consignes_tir: v.consignes_tir.clone(),
+        groupements: v.groupements.clone(),
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
         habitants: None,

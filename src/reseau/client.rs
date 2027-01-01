@@ -102,6 +102,8 @@ pub(super) struct Client {
     pistes: u64,
     epaves: u64,
     consignes_tir: u64,
+    /// Groupements tactiques envoyés.
+    groupements: u64,
     /// Météo et prévisions.
     meteo: SuiviMeteo,
 }
@@ -153,6 +155,7 @@ impl Client {
             pistes: 0,
             epaves: 0,
             consignes_tir: 0,
+            groupements: 0,
             meteo: SuiviMeteo::default(),
         }
     }
@@ -209,19 +212,19 @@ impl Client {
                     Err(RaisonPerdu::Debit)
                 }
             }
-            Ok(ClientMessage::Verrouiller { regiment, auteur }) => {
+            Ok(ClientMessage::Verrouiller { cible, auteur }) => {
                 if quota.parole() {
                     // Exclu à l'instant : ce qu'il demande encore n'est plus à faire.
                     let Some(couleur) = shared.nommer(connexion, &auteur) else { return false };
                     let joueur = Joueur { connexion, auteur, couleur };
-                    let pris = shared.verrous.prendre(regiment, joueur, &shared.organigramme(), Instant::now());
+                    let pris = shared.verrous.prendre(cible, joueur, &shared.armee(), Instant::now());
                     if pris { Ok(()) } else { Err(RaisonPerdu::Verrou) }
                 } else {
                     Err(RaisonPerdu::Debit)
                 }
             }
-            Ok(ClientMessage::Liberer { regiment }) => {
-                shared.verrous.rendre(regiment, connexion);
+            Ok(ClientMessage::Liberer { cible }) => {
+                shared.verrous.rendre(cible, connexion);
                 Ok(())
             }
             Ok(ClientMessage::Hello { .. }) | Err(_) => return false,
@@ -273,7 +276,7 @@ impl Client {
         urgents.into_iter().chain(zombies).chain(autres).collect()
     }
 
-    /// Ce qui part toujours, et d'abord : votes, alertes, paroles, régiments pris, dissuasion, explosions nucléaires.
+    /// Ce qui part toujours, et d'abord : votes, alertes, paroles, contrôles pris, dissuasion, explosions nucléaires.
     fn urgent(&mut self, inst: &Instantane, shared: &Shared) -> Vec<ServerMessage> {
         let paroles = shared.paroles.nouvelles(&mut self.paroles);
         let verrous = shared.verrous.nouvelle(self.connexion, &mut self.verrous, Instant::now());
@@ -368,6 +371,10 @@ impl Client {
         if self.consignes_tir != inst.consignes_tir.0 {
             messages.push(Some(ServerMessage::ConsignesTir { groupes: inst.consignes_tir.1.clone() }));
             self.consignes_tir = inst.consignes_tir.0;
+        }
+        if self.groupements != inst.groupements.0 {
+            messages.push(Some(ServerMessage::Groupements { groupements: inst.groupements.1.clone() }));
+            self.groupements = inst.groupements.0;
         }
         messages.push(shared.controle().and_then(|e| self.controle.maj(&e, centre, inst.tick)));
         messages.extend(self.meteo.maj(inst.tick, centre, shared));

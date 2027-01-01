@@ -70,6 +70,7 @@ pub mod existants;
 pub mod explosions;
 pub mod frappes;
 pub mod fret;
+pub mod groupements;
 pub mod horaire;
 pub mod identite;
 pub mod incendies;

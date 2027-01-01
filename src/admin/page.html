@@ -106,15 +106,29 @@ tr.choisi { background: var(--choisi); }
       </div>
     </section>
     <section>
-      <h2>Régiments réservés</h2>
+      <h2>Régiments et groupements réservés</h2>
       <div class="defile">
         <table>
-          <thead><tr><th>Régiment</th><th>Joueur</th><th>Fin</th><th></th></tr></thead>
-          <tbody id="regiments"></tbody>
+          <thead><tr><th>Réservé</th><th>Joueur</th><th>Fin</th><th></th></tr></thead>
+          <tbody id="controles"></tbody>
         </table>
       </div>
     </section>
   </div>
+
+  <section>
+    <h2>Unités</h2>
+    <div id="restaurer" class="rangee">
+      <button type="button" value="faim">Faim</button>
+      <button type="button" value="soif">Soif</button>
+      <button type="button" value="fatigue">Fatigue</button>
+      <button type="button" value="moral">Moral</button>
+      <button type="button" value="usure">Usure psychologique</button>
+      <button type="button" value="blessures">Blessures</button>
+      <button type="button" value="maladies">Maladies</button>
+    </div>
+    <p class="note">Chaque bouton restaure cet état pour tous les soldats de la partie, et lui seul.</p>
+  </section>
 
   <section>
     <h2>Dépôts</h2>
@@ -261,10 +275,10 @@ function montrerJoueurs(e) {
   remplir('exclusions', exclus, 'Aucune.', (x) => el('tr', {},
     cellule(x.pseudo ?? '?'), cellule(x.joueur), cellule(x.reste_s),
     bouton('Lever', '', () => agir('/api/lever', { numero: x.numero }))));
-  const regiments = e.regiments.map((r) => ({ ...r, reste_s: duree(r.reste_s) }));
-  remplir('regiments', regiments, 'Aucun.', (r) => el('tr', {},
+  const controles = e.controles.map((r) => ({ ...r, reste_s: duree(r.reste_s) }));
+  remplir('controles', controles, 'Aucun.', (r) => el('tr', {},
     cellule(r.nom), cellule(r.auteur), cellule(`dans ${r.reste_s}`),
-    bouton('Libérer', '', () => agir('/api/liberer', { regiment: r.numero }))));
+    bouton('Libérer', '', () => agir('/api/liberer', { cible: r.cible, numero: r.numero }))));
 }
 
 function exclure(j) {
@@ -364,6 +378,12 @@ $('ajuster').addEventListener('submit', async (e) => {
   // Le relevé des dépôts se fait chaque seconde.
   if (await agir('/api/stock', demande)) setTimeout(rafraichir, 1500);
 });
+
+for (const b of $('restaurer').querySelectorAll('button')) {
+  b.addEventListener('click', () => {
+    if (confirm(`Restaurer pour toutes les unités : ${b.textContent.toLowerCase()} ?`)) agir('/api/restaurer', { etat: b.value });
+  });
+}
 
 $('annonce').addEventListener('submit', async (e) => {
   e.preventDefault();

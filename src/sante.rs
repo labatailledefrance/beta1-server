@@ -56,6 +56,8 @@
 //!   (chantiers, corps) ; elle améliore la précision, la résistance à l'usure et le
 //!   rendement au travail. Un amputé la perd.
 //!
+//! L'administrateur restaure un état de tous les soldats à la fois ([`restauration`]).
+//!
 //! Sans objet `sante` dans le catalogue, rien de cela n'est simulé (mods d'essai).
 //!
 //! Un mort de ses blessures ou de maladie ne se relève pas : le plugin des unités le retire
@@ -70,7 +72,10 @@ mod corvee;
 mod cuisine;
 mod officiers;
 pub mod piles;
+mod restauration;
 mod soins;
+
+pub use restauration::{EtatRestaure, Restauration};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -551,7 +556,11 @@ impl Plugin for SantePlugin {
             .add_message::<Blesse>()
             .add_message::<Deces>()
             .add_message::<Reaffectation>()
-            .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
+            .add_message::<Restauration>()
+            .add_systems(
+                FixedUpdate,
+                (equiper.after(crate::unites::Deploiement), restauration::restaurer).in_set(Phase::Tiles),
+            )
             .add_systems(FixedUpdate, abris::loger.in_set(Phase::Perception).after(Comptage))
             .add_systems(FixedUpdate, inscrire.in_set(Phase::Logistique).before(demander))
             .add_systems(

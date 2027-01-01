@@ -161,7 +161,7 @@ pub struct Construction {
     /// change ([`pistes`]).
     pub piste: Option<RefPiste>,
     /// Site de traitement des corps : la commune de sa case de 10 m, à la pose (ses équipes n'en
-    /// sortent pas ; un seul incinérateur par commune, A-16) ; `None` hors d'une commune connue, et
+    /// sortent pas, A-16) ; `None` hors d'une commune connue, et
     /// pour les autres constructions.
     pub commune: Option<u32>,
     /// Zone de la pose dont elle fait partie ([`zone`]) ; `None` : bâtie au départ.
@@ -325,21 +325,9 @@ pub fn commune_du_site(t: &TypeConstruction, pos: Pos, terrain: Option<&Terrain>
     terrain?.communes.as_ref()?.code_10m(pos.local)
 }
 
-/// Un incinérateur ; pas une fosse commune, dont une commune peut avoir plusieurs (A-16).
+/// Un incinérateur, pas une fosse commune (A-16).
 pub fn est_incinerateur(t: &TypeConstruction) -> bool {
     t.traitement.is_some_and(|x| !x.fosse())
-}
-
-/// `t` est un incinérateur, et la commune `commune` en a déjà un (en chantier ou bâti).
-fn incinerateur_de_trop(
-    catalogue: &Catalogue,
-    t: &TypeConstruction,
-    commune: Option<u32>,
-    toutes: &[&Construction],
-) -> bool {
-    let deja =
-        |o: &&Construction| o.commune == commune && catalogue.construction(o.genre).is_some_and(est_incinerateur);
-    est_incinerateur(t) && commune.is_some() && toutes.iter().any(deja)
 }
 
 /// Constructions vues par les clients, par tile : (version : tick du dernier changement, état).
@@ -608,11 +596,7 @@ fn deployer(
             _ => "emplacement d'avion sans piste à portée",
         });
         let commune = commune_du_site(t, pos, terrain(pos.tile));
-        let refus = refus
-            .or(recouvre.then_some("emprise prise par une autre construction"))
-            .or(mal_place)
-            .or(incinerateur_de_trop(&catalogue, t, commune, &toutes)
-                .then_some("un incinérateur est déjà dans cette commune"));
+        let refus = refus.or(recouvre.then_some("emprise prise par une autre construction")).or(mal_place);
         if let Some(r) = refus {
             let l = crate::catalogue::lieu_de(pos);
             error!(
@@ -806,9 +790,6 @@ fn juger<'a>(
     }
     let piste = rattacher(catalogue, t, &emprise, terrain, toutes)?;
     let commune = commune_du_site(t, pos, terrain(pos.tile));
-    if incinerateur_de_trop(catalogue, t, commune, toutes) {
-        return Err(RefusChantier::Incinerateur);
-    }
     let terre = if e.niveau == 0 { remblai(t, &emprise, terrain) } else { 0.0 };
     Ok(Jugee { t, piste, commune, appuis, terre })
 }

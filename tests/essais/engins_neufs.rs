@@ -6,7 +6,7 @@ use bevy::prelude::*;
 
 use crate::commun;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, EtatProduction, GenreAlerte, ProductionVue};
+use beta1_common::protocol::{Consigne, EtatProduction, GenreAlerte, GesteFile, ProductionVue};
 use beta1_server::aeronefs::avion::Avion;
 use beta1_server::aeronefs::{Aeronef, Reservoir, Vol};
 use beta1_server::app::{self, Monde, secondes};
@@ -87,7 +87,11 @@ fn monde(gardes: usize, plus: &str, engin: &str, threads: usize) -> App {
     let p = std::sync::Arc::new(beta1_server::tiles::Publication::ouvrir(&d, 4).unwrap());
     let mut a = app::app(Monde::new(catalogue(gardes, plus), Some(p), "officiel").unwrap(), threads, false);
     let recette = a.world().resource::<Catalogue>().recettes().iter().position(|r| r.id == engin).unwrap() as u16;
-    let consigne = Consigne::Produire { categorie: commun::indice("armement"), rang: 0, recette: Some(recette) };
+    let consigne = Consigne::Produire {
+        categorie: commun::indice("armement"),
+        rang: 0,
+        geste: GesteFile::Ajouter { recette, lots: 0 },
+    };
     a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![], consigne });
     a
 }
@@ -128,7 +132,7 @@ fn un_vehicule_part_avec_son_equipage() {
     assert!(genres(&a).contains(&GenreAlerte::EnginNeuf));
     app::avancer_de(&mut a, secondes(80));
     let s = usine(&a);
-    assert_eq!((s.lots, s.etat, s.avancement), (1, EtatProduction::SansEquipage, 255));
+    assert_eq!((s.lots, s.etat, s.file[0].avancement), (1, EtatProduction::SansEquipage, 255));
     assert_eq!((unites(&mut a, "vt4").len(), unites(&mut a, "sapeur").len()), (1, 10));
     assert!(genres(&a).contains(&GenreAlerte::EnginEnAttente));
 }

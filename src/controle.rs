@@ -13,7 +13,7 @@
 //! - **Cadavres** : chaque case de 10 m de la carte des corps dans la commune de son centre
 //!   (carte des communes gardée pour toute tile qui a été active), et les tas de corps.
 //! - **Mairie reprise** : le dépôt de mairie de la commune est utilisable.
-//! - **Incinérateur** : un incinérateur y est posé, en chantier ou bâti (un par commune).
+//! - **Incinérateur** : un incinérateur y est posé, en chantier ou bâti.
 //! - **Colons** : ceux qui vivent dans ses logements (A-15).
 //!
 //! Ces totaux informent, rien de plus : ni victoire ni défaite (G-07), le monde tourne jusqu'à
