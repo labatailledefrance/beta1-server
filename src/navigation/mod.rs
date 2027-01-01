@@ -108,10 +108,12 @@ impl Default for Routeur {
 }
 
 impl Routeur {
-    /// Calculs en cours : (navire, but, tick de reprise), par numéro.
+    /// Calculs en cours, ou à relancer : (navire, but, tick de reprise), par numéro.
     pub fn en_cours(&self) -> Vec<(u32, Pos, u64)> {
+        let mut tous = self.relances.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let e = self.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
-        e.iter().map(|(n, c)| (*n, c.but, c.pret_au)).collect()
+        tous.extend(e.iter().map(|(n, c)| (*n, (c.but, c.pret_au))));
+        tous.into_iter().map(|(n, (but, pret_au))| (n, but, pret_au)).collect()
     }
 
     /// Calculs à relancer au premier tick (reprise d'un instantané) : le navire, stoppé en
@@ -293,6 +295,13 @@ fn meme_but(o: &OrdreNavire, a: Pos, b: Pos) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_calcul_a_relancer_est_encore_en_cours() {
+        let (routeur, but) = (Routeur::default(), Pos::new(146, 6837, 10.0, 20.0));
+        routeur.relancer(&[(7, but, 900), (3, but, 850)]);
+        assert_eq!(routeur.en_cours(), [(3, but, 850), (7, but, 900)]);
+    }
 
     #[test]
     fn un_navire_vire_avant_le_point_selon_l_angle() {

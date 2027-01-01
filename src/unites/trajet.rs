@@ -169,10 +169,12 @@ impl Planifications {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    /// Calculs en cours : (unité, but, tick de reprise), par numéro.
+    /// Calculs en cours, ou à relancer : (unité, but, tick de reprise), par numéro.
     pub fn en_cours(&self) -> Vec<(u32, Pos, u64)> {
+        let mut tous = self.relances.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let e = self.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
-        e.iter().map(|(n, c)| (*n, c.but, c.pret_au)).collect()
+        tous.extend(e.iter().map(|(n, c)| (*n, (c.but, c.pret_au))));
+        tous.into_iter().map(|(n, (but, pret_au))| (n, but, pret_au)).collect()
     }
     /// Calculs à relancer au premier tick (reprise d'un instantané).
     pub fn relancer(&self, liste: &[(u32, Pos, u64)]) {
