@@ -641,7 +641,7 @@ fn poursuivi_un_soldat_distance_les_zombies() {
     assert!((allure(&mut a) - 1.4).abs() < 0.1, "au calme, il marche : {}", allure(&mut a));
     // Le plus rapide des zombies (son identifiant le dit), derrière eux et tourné vers eux.
     let dernier = unites(&mut a).iter().map(|u| u.1.pos).min_by(|p, q| p.local[1].total_cmp(&q.local[1])).unwrap();
-    poser_zombie_en(&mut a, 1023, dernier.offset([0.0, -20.0]), std::f32::consts::FRAC_PI_2);
+    poser_zombie_en(&mut a, 1023, dernier.offset([0.0, -8.0]), std::f32::consts::FRAC_PI_2);
     let ecart = |a: &mut App| {
         let z = position_zombie(a, 1023);
         unites(a).iter().map(|u| u.1.pos.distance(z)).fold(f32::MAX, f32::min)

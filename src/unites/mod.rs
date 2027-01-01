@@ -1007,7 +1007,9 @@ fn reconcilier(
                             }
                             // Le pas porte la vitesse permise : hors route, celle de l'unité ; sur la route,
                             // celle de sa classe d'itinéraire, bornée par la sienne.
-                            let court = debandade || t.vehicule.is_none() && poursuivants.derriere(m.pos, p.pos);
+                            let court = debandade
+                                || t.vehicule.is_none()
+                                    && poursuivants.font_courir(m, p.pos, t.vitesse_marche * facteur);
                             let vitesse = if court { p.vitesse.max(t.vitesse_course) } else { p.vitesse };
                             // La boue, la neige et le verglas ralentissent les véhicules (A-11).
                             let classe = t.vehicule.as_ref().and(catalogue.itineraire(t.itineraire));
