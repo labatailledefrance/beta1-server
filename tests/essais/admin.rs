@@ -325,5 +325,5 @@ fn un_joueur_exclu_l_est_jusqu_a_la_levee() {
     page.agir("/api/lever", json!({ "numero": x["numero"] }));
     assert_eq!(page.refus("/api/lever", &json!({ "numero": x["numero"] }).to_string()), 409);
     assert!(matches!(rejoindre(&url), ServerMessage::Welcome { .. }));
-    assert_eq!(page.refus("/api/liberer", r#"{ "regiment": 1 }"#), 409, "personne ne le tient");
+    assert_eq!(page.refus("/api/liberer", r#"{ "cible": "groupement", "numero": 1 }"#), 409, "personne ne le tient");
 }

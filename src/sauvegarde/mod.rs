@@ -59,7 +59,7 @@ pub const ARCHIVES: &str = "archives";
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format. À changer avec toute section de l'état ([`crate::etat`]) qui apparaît, disparaît ou s'écrit
 /// autrement, en écrivant la migration qui y mène ([`migrations`]).
-pub const FORMAT: u32 = 100;
+pub const FORMAT: u32 = 101;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 1024 * 1024;
 

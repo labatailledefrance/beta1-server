@@ -5,10 +5,10 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use bevy::log::info;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use beta1_common::protocol::TICKS_PER_SECOND;
+use beta1_common::protocol::{CibleVerrou, TICKS_PER_SECOND};
 
 use super::Administration;
 use crate::reseau::verrous::VerrouPris;
@@ -43,7 +43,16 @@ pub(super) struct Lever {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Liberer {
-    regiment: u32,
+    cible: Tenu,
+    numero: u32,
+}
+
+/// Ce que tient un contrôle exclusif.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Tenu {
+    Regiment,
+    Groupement,
 }
 
 /// Parler à tous.
@@ -67,15 +76,19 @@ impl Administration {
             "instantane_age_s": (instantane > 0).then(|| maintenant_s().saturating_sub(instantane)),
             "joueurs": s.connectes(),
             "exclusions": s.exclus(),
-            "regiments": self.regiments(),
+            "controles": self.controles(),
         })
     }
 
-    /// Les régiments sous contrôle exclusif.
-    fn regiments(&self) -> Vec<Value> {
+    /// Les régiments et groupements sous contrôle exclusif.
+    fn controles(&self) -> Vec<Value> {
         let vue = |v: VerrouPris| {
-            let nom = self.regiment(v.regiment);
-            json!({ "numero": v.regiment, "nom": nom, "auteur": v.auteur, "reste_s": v.reste.as_secs() })
+            let (cible, numero) = match v.cible {
+                CibleVerrou::Regiment(n) => (Tenu::Regiment, n),
+                CibleVerrou::Groupement(n) => (Tenu::Groupement, n),
+            };
+            let nom = self.nom_de(v.cible);
+            json!({ "cible": cible, "numero": numero, "nom": nom, "auteur": v.auteur, "reste_s": v.reste.as_secs() })
         };
         self.shared.verrous.liste().into_iter().map(vue).collect()
     }
@@ -86,11 +99,24 @@ impl Administration {
         nom.map_or_else(|| format!("Formation {n}"), str::to_owned)
     }
 
-    pub(super) fn liberer(&self, x: &Liberer) -> Result<Value, String> {
-        if !self.shared.verrous.liberer(x.regiment) {
-            return Err("Ce régiment est déjà libre.".into());
+    fn nom_de(&self, cible: CibleVerrou) -> String {
+        match cible {
+            CibleVerrou::Regiment(n) => self.regiment(n),
+            CibleVerrou::Groupement(n) => {
+                self.shared.groupement(n).map_or_else(|| format!("Groupement {n}"), |nom| format!("« {nom} »"))
+            }
         }
-        let nom = self.regiment(x.regiment);
+    }
+
+    pub(super) fn liberer(&self, x: &Liberer) -> Result<Value, String> {
+        let cible = match x.cible {
+            Tenu::Regiment => CibleVerrou::Regiment(x.numero),
+            Tenu::Groupement => CibleVerrou::Groupement(x.numero),
+        };
+        if !self.shared.verrous.liberer(cible) {
+            return Err("Ce contrôle est déjà levé.".into());
+        }
+        let nom = self.nom_de(cible);
         info!("administrateur : {nom} n'est plus sous contrôle exclusif");
         Ok(json!({ "fait": format!("{nom} est libre.") }))
     }

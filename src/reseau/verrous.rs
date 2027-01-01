@@ -1,5 +1,5 @@
-//! Contrôle exclusif d'un régiment (H-03) : un joueur le demande, et lui seul en commande alors les formations et les
-//! unités. Il dure [`DUREE_VERROU`], se renouvelle, et tombe quand le joueur s'en va.
+//! Contrôle exclusif d'un régiment ou d'un groupement tactique (H-03) : un joueur le demande, et lui seul en commande alors
+//! les unités. Deux joueurs ne tiennent jamais la même unité : un contrôle se refuse s'il en couvrait une d'un autre. Il dure [`DUREE_VERROU`], se renouvelle, et tombe quand le joueur s'en va.
 //!
 //! Comme les paroles ([`super::paroles`]), un verrou ne va pas jusqu'à la simulation : il écarte des ordres avant qu'ils y
 //! entrent. Ni le hash d'état, ni un instantané, ni l'enregistrement d'une partie n'en savent rien, et un redémarrage les
@@ -7,20 +7,31 @@
 //!
 //! Il tient à la connexion, pas au pseudo, que personne ne réserve (H-03).
 
-use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use beta1_common::catalogue::Echelon;
-use beta1_common::protocol::{Consigne, DUREE_VERROU, MAX_VERROUS, ServerMessage, VerrouVue};
+use beta1_common::protocol::{
+    CibleVerrou, Consigne, DUREE_VERROU, FormationVue, GroupementVue, MAX_VERROUS, Plages, Regroupement, ServerMessage,
+    VerrouVue,
+};
 
 use crate::commandement::{Cible, OrdreRecu, VueOrganigramme};
 
-/// Régiments qu'un joueur tient à la fois : au-delà, prendre un autre rend le plus ancien. De quoi mener une opération,
+/// Régiments et groupements qu'un joueur tient à la fois : au-delà, prendre un autre rend le plus ancien. De quoi mener une opération,
 /// pas confisquer l'armée.
 pub const PAR_JOUEUR: usize = 3;
 
-/// Qui demande un régiment.
+/// Ce que les contrôles lisent de la partie : l'organigramme et les groupements, tels que publiés.
+#[derive(Default, Clone)]
+pub(super) struct Armee {
+    pub(super) organigramme: Arc<VueOrganigramme>,
+    /// Leur version, et eux, par numéro.
+    pub(super) groupements: Arc<(u64, Vec<GroupementVue>)>,
+}
+
+/// Qui demande un contrôle.
 #[derive(Debug, Clone)]
 pub(super) struct Joueur {
     /// Sa connexion.
@@ -31,18 +42,18 @@ pub(super) struct Joueur {
     pub(super) couleur: u16,
 }
 
-/// Un régiment pris.
+/// Un contrôle pris.
 #[derive(Debug, Clone)]
 struct Pris {
     joueur: Joueur,
     fin: Instant,
 }
 
-/// Un régiment pris, tel que l'administrateur le voit.
+/// Un contrôle pris, tel que l'administrateur le voit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerrouPris {
-    /// Numéro de sa formation.
-    pub regiment: u32,
+    /// Ce qu'il tient.
+    pub cible: CibleVerrou,
     /// Connexion de qui le tient.
     pub connexion: u64,
     /// Son pseudo.
@@ -51,13 +62,13 @@ pub struct VerrouPris {
     pub reste: Duration,
 }
 
-/// Les régiments pris, par numéro de formation.
+/// Les contrôles pris.
 #[derive(Debug, Default)]
 pub struct Verrous(Mutex<Registre>);
 
 #[derive(Debug, Default)]
 struct Registre {
-    pris: BTreeMap<u32, Pris>,
+    pris: BTreeMap<CibleVerrou, Pris>,
     /// Change avec eux : chaque joueur sait s'il a la dernière liste.
     version: u64,
 }
@@ -68,7 +79,17 @@ impl Registre {
         self.retirer(|_, p| p.fin <= t);
     }
 
-    fn retirer(&mut self, si: impl Fn(u32, &Pris) -> bool) -> bool {
+    /// Ce contrôle est à un autre que `connexion`.
+    fn est_a_un_autre(&self, cible: CibleVerrou, connexion: u64) -> bool {
+        self.pris.get(&cible).is_some_and(|p| p.joueur.connexion != connexion)
+    }
+
+    /// Un autre que `connexion` tient quelque chose.
+    fn d_un_autre(&self, connexion: u64) -> bool {
+        self.pris.values().any(|p| p.joueur.connexion != connexion)
+    }
+
+    fn retirer(&mut self, si: impl Fn(CibleVerrou, &Pris) -> bool) -> bool {
         let avant = self.pris.len();
         self.pris.retain(|n, p| !si(*n, p));
         let change = self.pris.len() < avant;
@@ -78,12 +99,67 @@ impl Registre {
 }
 
 /// La formation `n` et toutes celles au-dessus d'elle, dans l'ordre.
-fn chaine(vue: &VueOrganigramme, n: u32) -> impl Iterator<Item = &beta1_common::protocol::FormationVue> {
+fn chaine(vue: &VueOrganigramme, n: u32) -> impl Iterator<Item = &FormationVue> {
     let formation = move |n: u32| vue.formations.binary_search_by_key(&n, |(_, f)| f.numero).ok();
     // Borné : un cycle (impossible, refusé au rattachement) ne bouclerait pas.
     std::iter::successors(formation(n), move |&k| formation(vue.formations[k].1.parent?))
         .take(vue.formations.len())
         .map(|k| &vue.formations[k].1)
+}
+
+impl Armee {
+    /// Cette cible existe et peut se prendre.
+    fn existe(&self, cible: CibleVerrou) -> bool {
+        match cible {
+            CibleVerrou::Regiment(n) => {
+                chaine(&self.organigramme, n).next().is_some_and(|f| f.echelon == Echelon::Regiment && !f.dissoute)
+            }
+            CibleVerrou::Groupement(n) => self.groupement(n).is_some(),
+        }
+    }
+
+    pub(super) fn groupement(&self, n: u32) -> Option<&GroupementVue> {
+        let liste = &self.groupements.1;
+        liste.binary_search_by_key(&n, |g| g.numero).ok().map(|k| &liste[k])
+    }
+
+    /// Les unités que tient `cible`.
+    fn unites(&self, cible: CibleVerrou) -> Vec<u32> {
+        match cible {
+            CibleVerrou::Regiment(n) => self.sous(n),
+            CibleVerrou::Groupement(n) => self.groupement(n).map_or(Vec::new(), |g| g.unites.cases().collect()),
+        }
+    }
+
+    /// Les unités de la formation `n`, subordonnées comprises.
+    fn sous(&self, n: u32) -> Vec<u32> {
+        let sous = |f: &&(u64, FormationVue)| chaine(&self.organigramme, f.1.numero).any(|x| x.numero == n);
+        self.organigramme.formations.iter().filter(sous).flat_map(|(_, f)| f.membres.cases()).collect()
+    }
+
+    /// Tout ce qui tiendrait l'une de ces unités, une fois pris : ses formations, et son groupement.
+    fn tenants(&self, unites: &[u32]) -> BTreeSet<CibleVerrou> {
+        let formations = self.organigramme.formations.iter().filter(|(_, f)| a_l_un(&f.membres, unites));
+        let au_dessus = formations.flat_map(|(_, f)| chaine(&self.organigramme, f.numero));
+        let regiments = au_dessus.map(|f| CibleVerrou::Regiment(f.numero));
+        let groupements = self.groupements.1.iter().filter(|g| a_l_un(&g.unites, unites));
+        regiments.chain(groupements.map(|g| CibleVerrou::Groupement(g.numero))).collect()
+    }
+}
+
+/// L'une de ces unités en fait partie.
+fn a_l_un(membres: &Plages, unites: &[u32]) -> bool {
+    unites.iter().any(|u| membres.contient(*u))
+}
+
+/// Le groupement que ce geste change, autre que ceux de ses unités.
+fn change(g: &Regroupement, groupements: &[GroupementVue]) -> Option<CibleVerrou> {
+    let n = match g {
+        Regroupement::Rejoindre { nom } => groupements.iter().find(|x| x.nom == *nom)?.numero,
+        Regroupement::Dissoudre { groupement } | Regroupement::Renommer { groupement, .. } => *groupement,
+        Regroupement::Quitter => return None,
+    };
+    Some(CibleVerrou::Groupement(n))
 }
 
 impl Verrous {
@@ -93,48 +169,52 @@ impl Verrous {
         r
     }
 
-    /// Le joueur `connexion` prend le régiment, ou renouvelle le sien ; `false` : il est à un autre, ou ce n'est pas un
-    /// régiment.
-    pub(super) fn prendre(&self, regiment: u32, joueur: Joueur, vue: &VueOrganigramme, t: Instant) -> bool {
+    /// Le joueur `connexion` prend la cible, ou la renouvelle ; `false` : une de ses unités est à un autre, ou elle n'existe
+    /// pas.
+    pub(super) fn prendre(&self, cible: CibleVerrou, joueur: Joueur, armee: &Armee, t: Instant) -> bool {
         let connexion = joueur.connexion;
-        let existe = chaine(vue, regiment).next().is_some_and(|f| f.echelon == Echelon::Regiment && !f.dissoute);
         let mut r = self.registre(t);
-        let libre = r.pris.get(&regiment).is_none_or(|p| p.joueur.connexion == connexion);
-        if !existe || !libre || (r.pris.len() >= MAX_VERROUS && !r.pris.contains_key(&regiment)) {
+        if !armee.existe(cible) || (r.pris.len() >= MAX_VERROUS && !r.pris.contains_key(&cible)) {
             return false;
         }
-        r.pris.insert(regiment, Pris { joueur, fin: t + Duration::from_secs(u64::from(DUREE_VERROU)) });
+        if r.d_un_autre(connexion) {
+            let tenants = armee.tenants(&armee.unites(cible));
+            if r.est_a_un_autre(cible, connexion) || tenants.iter().any(|c| r.est_a_un_autre(*c, connexion)) {
+                return false;
+            }
+        }
+        r.pris.insert(cible, Pris { joueur, fin: t + Duration::from_secs(u64::from(DUREE_VERROU)) });
         r.version += 1;
-        let siens: Vec<(Instant, u32)> =
-            r.pris.iter().filter(|(_, p)| p.joueur.connexion == connexion).map(|(n, p)| (p.fin, *n)).collect();
+        let siens: Vec<(Instant, CibleVerrou)> =
+            r.pris.iter().filter(|(_, p)| p.joueur.connexion == connexion).map(|(c, p)| (p.fin, *c)).collect();
         if siens.len() > PAR_JOUEUR
-            && let Some(&(_, ancien)) = siens.iter().filter(|(_, n)| *n != regiment).min()
+            && let Some(&(_, ancien)) = siens.iter().filter(|(_, c)| *c != cible).min()
         {
             r.pris.remove(&ancien);
         }
         true
     }
 
-    /// Le joueur `connexion` rend le régiment, s'il est à lui.
-    pub(super) fn rendre(&self, regiment: u32, connexion: u64) {
-        self.registre(Instant::now()).retirer(|n, p| n == regiment && p.joueur.connexion == connexion);
+    /// Le joueur `connexion` rend la cible, si elle est à lui.
+    pub(super) fn rendre(&self, cible: CibleVerrou, connexion: u64) {
+        self.registre(Instant::now()).retirer(|c, p| c == cible && p.joueur.connexion == connexion);
     }
 
-    /// Le joueur `connexion` s'en va : ses régiments sont à tous.
+    /// Le joueur `connexion` s'en va : ce qu'il tenait est à tous.
     pub(super) fn partir(&self, connexion: u64) {
         self.registre(Instant::now()).retirer(|_, p| p.joueur.connexion == connexion);
     }
 
-    /// L'administrateur lève le verrou du régiment ; `false` : il n'y en a pas.
-    pub fn liberer(&self, regiment: u32) -> bool {
-        self.registre(Instant::now()).retirer(|n, _| n == regiment)
+    /// L'administrateur lève ce contrôle ; `false` : il n'y en a pas.
+    pub fn liberer(&self, cible: CibleVerrou) -> bool {
+        self.registre(Instant::now()).retirer(|c, _| c == cible)
     }
 
-    /// Les régiments pris, par numéro.
+    /// Les contrôles pris.
     pub fn liste(&self) -> Vec<VerrouPris> {
         let t = Instant::now();
-        let vu = |(&regiment, p): (&u32, &Pris)| VerrouPris {
-            regiment,
+        let vu = |(&cible, p): (&CibleVerrou, &Pris)| VerrouPris {
+            cible,
             connexion: p.joueur.connexion,
             auteur: p.joueur.auteur.clone(),
             reste: p.fin.saturating_duration_since(t),
@@ -142,24 +222,27 @@ impl Verrous {
         self.registre(t).pris.iter().map(vu).collect()
     }
 
-    /// Cet ordre touche-t-il un régiment pris par un autre que son auteur ? Ceux à qui il s'adresse, et la formation à
-    /// laquelle il les rattacherait. Le serveur (origine 0) commande toujours.
-    pub(super) fn interdit(&self, ordre: &OrdreRecu, vue: &VueOrganigramme, t: Instant) -> bool {
+    /// Cet ordre touche-t-il ce qu'un autre que son auteur a pris ? Ceux à qui il s'adresse, la formation à laquelle il les
+    /// rattacherait, le groupement qu'il changerait. Le serveur (origine 0) commande toujours.
+    pub(super) fn interdit(&self, ordre: &OrdreRecu, armee: &Armee, t: Instant) -> bool {
         let r = self.registre(t);
-        let a_un_autre = |n: u32| r.pris.get(&n).is_some_and(|p| p.joueur.connexion != ordre.origine);
-        if ordre.origine == 0 || !r.pris.keys().any(|n| a_un_autre(*n)) {
+        if ordre.origine == 0 || !r.d_un_autre(ordre.origine) {
             return false;
         }
-        let sous_un_autre = |n: u32| chaine(vue, n).any(|f| a_un_autre(f.numero));
+        let a_un_autre = |c: CibleVerrou| r.est_a_un_autre(c, ordre.origine);
+        let sous_un_autre =
+            |n: u32| chaine(&armee.organigramme, n).any(|f| a_un_autre(CibleVerrou::Regiment(f.numero)));
+        let tenues = |unites: &[u32]| armee.tenants(unites).into_iter().any(a_un_autre);
         let vises = match &ordre.cible {
-            Cible::Formation(n) => sous_un_autre(*n),
-            Cible::Unites(unites) => vue
-                .formations
-                .iter()
-                .filter(|(_, f)| unites.iter().any(|u| f.membres.contient(*u)))
-                .any(|(_, f)| sous_un_autre(f.numero)),
+            Cible::Formation(n) => sous_un_autre(*n) || tenues(&armee.sous(*n)),
+            Cible::Unites(unites) => tenues(unites),
         };
-        vises || matches!(ordre.consigne, Consigne::Rattacher { formation } if sous_un_autre(formation))
+        vises
+            || match &ordre.consigne {
+                Consigne::Rattacher { formation } => sous_un_autre(*formation),
+                Consigne::Grouper(g) => change(g, &armee.groupements.1).is_some_and(a_un_autre),
+                _ => false,
+            }
     }
 
     /// La liste, si le joueur `connexion` n'a pas la dernière (`version`).
@@ -169,8 +252,8 @@ impl Verrous {
             return None;
         }
         *version = r.version;
-        let vu = |(&regiment, p): (&u32, &Pris)| VerrouVue {
-            regiment,
+        let vu = |(&cible, p): (&CibleVerrou, &Pris)| VerrouVue {
+            cible,
             auteur: p.joueur.auteur.clone(),
             couleur: p.joueur.couleur,
             reste: p.fin.saturating_duration_since(t).as_secs().min(u64::from(DUREE_VERROU)) as u16,
@@ -183,7 +266,6 @@ impl Verrous {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use beta1_common::protocol::{FormationVue, Plages};
 
     fn formation(numero: u32, echelon: Echelon, parent: Option<u32>, membres: &[u32]) -> (u64, FormationVue) {
         let f = FormationVue {
@@ -217,13 +299,62 @@ mod tests {
         VueOrganigramme { generation: 1, formations }
     }
 
+    /// Deux groupements : des unités du régiment 1 et du groupe 4, et d'autres du régiment 6.
+    fn groupements() -> Vec<GroupementVue> {
+        let g = |numero, nom: &str, unites: [u32; 2]| GroupementVue {
+            numero,
+            nom: nom.into(),
+            unites: Plages::depuis(unites),
+        };
+        vec![g(1, "Armada", [13, 20]), g(2, "Brest", [40, 90])]
+    }
+
+    fn armee() -> Armee {
+        Armee { organigramme: Arc::new(organigramme()), groupements: Arc::new((1, groupements())) }
+    }
+
+    fn prendre_le_groupement(v: &Verrous, n: u32, connexion: u64, t: Instant) -> bool {
+        let joueur = Joueur { connexion, auteur: format!("Joueur {connexion}"), couleur: connexion as u16 };
+        v.prendre(CibleVerrou::Groupement(n), joueur, &armee(), t)
+    }
+
+    #[test]
+    fn un_groupement_se_prend_comme_un_regiment() {
+        let (v, t) = (Verrous::default(), Instant::now());
+        assert!(!prendre_le_groupement(&v, 9, 7, t), "il n'existe pas");
+        assert!(prendre_le_groupement(&v, 1, 7, t));
+        for cible in [Cible::Unites(vec![13]), Cible::Unites(vec![20, 99]), Cible::Formation(4), Cible::Formation(1)] {
+            assert!(interdit(&v, 8, cible.clone(), Consigne::Tenir, t), "{cible:?}");
+            assert!(!interdit(&v, 7, cible, Consigne::Tenir, t));
+        }
+        assert!(!interdit(&v, 8, Cible::Unites(vec![10]), Consigne::Tenir, t), "du même régiment, pas du groupement");
+        // Ni y entrer, ni le dissoudre, ni le renommer.
+        let grouper = |g| interdit(&v, 8, Cible::Unites(vec![]), Consigne::Grouper(g), t);
+        assert!(grouper(Regroupement::Rejoindre { nom: "Armada".into() }));
+        assert!(!grouper(Regroupement::Rejoindre { nom: "Brest".into() }));
+        assert!(grouper(Regroupement::Dissoudre { groupement: 1 }));
+        assert!(!grouper(Regroupement::Dissoudre { groupement: 2 }));
+        assert!(grouper(Regroupement::Renommer { groupement: 1, nom: "Autre".into() }));
+    }
+
+    #[test]
+    fn deux_joueurs_ne_tiennent_pas_la_meme_unite() {
+        let (v, t) = (Verrous::default(), Instant::now());
+        assert!(prendre_le_groupement(&v, 1, 7, t));
+        assert!(!prendre(&v, 1, 8, t), "le groupement a une de ses unités");
+        assert!(prendre(&v, 1, 7, t), "à lui, les deux");
+        assert!(prendre(&v, 6, 8, t));
+        assert!(!prendre_le_groupement(&v, 2, 7, t), "le régiment 6 est à un autre");
+        assert!(prendre_le_groupement(&v, 2, 8, t));
+    }
+
     fn prendre(v: &Verrous, regiment: u32, connexion: u64, t: Instant) -> bool {
         let joueur = Joueur { connexion, auteur: format!("Joueur {connexion}"), couleur: connexion as u16 };
-        v.prendre(regiment, joueur, &organigramme(), t)
+        v.prendre(CibleVerrou::Regiment(regiment), joueur, &armee(), t)
     }
 
     fn interdit(v: &Verrous, origine: u64, cible: Cible, consigne: Consigne, t: Instant) -> bool {
-        v.interdit(&OrdreRecu { origine, cible, consigne }, &organigramme(), t)
+        v.interdit(&OrdreRecu { origine, cible, consigne }, &armee(), t)
     }
 
     #[test]
@@ -253,11 +384,11 @@ mod tests {
         assert!(interdit(&v, 8, Cible::Formation(1), Consigne::Tenir, apres(499)));
         assert!(!interdit(&v, 8, Cible::Formation(1), Consigne::Tenir, apres(500)));
         assert!(prendre(&v, 1, 8, apres(500)), "fini");
-        v.rendre(1, 7);
+        v.rendre(CibleVerrou::Regiment(1), 7);
         assert!(!prendre(&v, 1, 7, apres(501)), "on ne rend que le sien");
         v.partir(8);
         assert!(prendre(&v, 1, 7, apres(502)), "parti");
-        assert!(v.liberer(1) && !v.liberer(1));
+        assert!(v.liberer(CibleVerrou::Regiment(1)) && !v.liberer(CibleVerrou::Regiment(1)));
         assert!(!prendre(&v, 2, 7, t) && !prendre(&v, 99, 7, t), "pas un régiment");
     }
 
@@ -267,8 +398,8 @@ mod tests {
         for (k, regiment) in [5, 1, 6, 7].into_iter().enumerate() {
             assert!(prendre(&v, regiment, 7, t + Duration::from_secs(k as u64)));
         }
-        let pris: Vec<u32> = v.liste().iter().map(|x| x.regiment).collect();
-        assert_eq!((pris.len(), pris), (PAR_JOUEUR, vec![1, 6, 7]));
+        let pris: Vec<CibleVerrou> = v.liste().iter().map(|x| x.cible).collect();
+        assert_eq!((pris.len(), pris), (PAR_JOUEUR, [1, 6, 7].map(CibleVerrou::Regiment).to_vec()));
     }
 
     #[test]
@@ -277,7 +408,13 @@ mod tests {
         assert_eq!(v.nouvelle(7, &mut a, t), None, "aucun à la connexion");
         assert!(prendre(&v, 1, 7, t));
         let vu = |a_moi| {
-            let verrou = VerrouVue { regiment: 1, auteur: "Joueur 7".into(), couleur: 7, reste: DUREE_VERROU, a_moi };
+            let verrou = VerrouVue {
+                cible: CibleVerrou::Regiment(1),
+                auteur: "Joueur 7".into(),
+                couleur: 7,
+                reste: DUREE_VERROU,
+                a_moi,
+            };
             Some(ServerMessage::Verrous { verrous: vec![verrou] })
         };
         assert_eq!((v.nouvelle(7, &mut a, t), v.nouvelle(8, &mut b, t)), (vu(true), vu(false)));

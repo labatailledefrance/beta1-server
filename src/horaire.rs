@@ -23,6 +23,8 @@ pub const LOINTAIN: u64 = NOYADE;
 pub const MUNITIONS: u64 = FUITE;
 /// Rues sécurisées.
 pub const SECURITE: u64 = 3;
+/// Groupements tactiques qui oublient leurs morts.
+pub const GROUPEMENTS: u64 = SECURITE;
 /// Dépôts et embarqués envoyés aux joueurs.
 pub const DEPOTS: u64 = 4;
 /// Chantiers : leur emprise, leurs matériaux.

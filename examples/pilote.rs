@@ -309,7 +309,7 @@ impl Monde {
             ServerMessage::Production { tick, sites } => {
                 self.tick = self.tick.max(tick);
                 for s in &sites {
-                    let part = u32::from(s.avancement) * 100 / 255;
+                    let part = s.file.first().map_or(0, |t| u32::from(t.avancement) * 100 / 255);
                     println!("{} site {} : {:?}, {part} %, {} lots", self.entete(), s.rang, s.etat, s.lots);
                 }
             }
@@ -557,9 +557,14 @@ impl Monde {
             ServerMessage::Paroles { paroles } => {
                 paroles.iter().for_each(|p| println!("{} : {} {:?}", p.auteur, p.texte, p.lieu));
             }
+            ServerMessage::Groupements { groupements } => {
+                for g in &groupements {
+                    println!("{} groupement {} « {} » : {} unités", self.entete(), g.numero, g.nom, g.unites.len());
+                }
+            }
             ServerMessage::Verrous { verrous } => {
                 for v in &verrous {
-                    println!("{} régiment {} à {}, encore {} s", self.entete(), v.regiment, v.auteur, v.reste);
+                    println!("{} {:?} à {}, encore {} s", self.entete(), v.cible, v.auteur, v.reste);
                 }
             }
             ServerMessage::Epaves { epaves } => {

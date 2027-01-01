@@ -105,11 +105,11 @@ use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
     ActionVue, ActivesVues, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, Consigne,
-    ConstructionsTile, CorpsTile, DensiteTile, Depart, ETAT_CHASSE, ETAT_ERRANCE, ExplosionVue, FeuTile, MAX_ACTIONS,
-    MAX_CLIENT_MESSAGE, MAX_FORMATIONS_VUES, MAX_POSITIONS, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX,
-    MunitionVue, NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS,
-    RAYON_FEUX, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, TrainVue, UniteVue, ZoneActive,
-    cap_octet, handshake, niveau, vitesse_etat,
+    ConstructionsTile, CorpsTile, DensiteTile, Depart, ETAT_CHASSE, ETAT_ERRANCE, ExplosionVue, FeuTile, GroupementVue,
+    MAX_ACTIONS, MAX_CLIENT_MESSAGE, MAX_FORMATIONS_VUES, MAX_POSITIONS, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS,
+    MAX_TILES_FEUX, MunitionVue, NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS,
+    RAYON_CORPS, RAYON_FEUX, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, TrainVue, UniteVue,
+    ZoneActive, cap_octet, handshake, niveau, vitesse_etat,
 };
 
 use client::Client;
@@ -303,6 +303,8 @@ pub struct Instantane {
     pub epaves: Arc<(u64, Vec<beta1_common::protocol::EpaveVue>)>,
     /// Consignes de tir (D-02), au tick où l'une d'elles a changé ; 0 tant qu'il n'y en a pas eu.
     pub consignes_tir: Arc<(u64, Vec<beta1_common::protocol::ConsigneTirVue>)>,
+    /// Groupements tactiques (D-01), à leur version ; 0 tant qu'il n'y en a pas eu.
+    pub groupements: Arc<(u64, Vec<GroupementVue>)>,
 }
 
 /// Cargaisons des véhicules suivis qui ont changé depuis l'envoi au client (`envoyees`).
@@ -759,10 +761,10 @@ impl Quota {
 }
 
 /// Unités que `ordre` fait marcher, d'après l'organigramme `vue` : `Tenir` les arrête, un réglage de tir
-/// ne les déplace pas ; sans itinéraire, ils passent toujours.
+/// ou un groupement ne les déplacent pas ; sans itinéraire, ils passent toujours.
 fn unites_en_marche(ordre: &OrdreRecu, vue: &VueOrganigramme) -> usize {
     match (&ordre.consigne, &ordre.cible) {
-        (Consigne::Tenir | Consigne::Tirer(_), _) => 0,
+        (Consigne::Tenir | Consigne::Tirer(_) | Consigne::Grouper(_), _) => 0,
         (_, Cible::Unites(u)) => u.len(),
         (_, Cible::Formation(n)) => vue.effectif(*n),
     }
@@ -776,8 +778,8 @@ pub struct Shared {
     depart: Mutex<Option<Depart>>,
     catalogue: Arc<Vec<u8>>,
     affichage: Arc<Vec<u8>>,
-    /// Dernier organigramme publié : l'effectif des formations, que pèse le quota des ordres.
-    organigramme: Mutex<Arc<VueOrganigramme>>,
+    /// Derniers organigramme et groupements publiés : ce que pèse le quota des ordres, et ce que tient un contrôle exclusif.
+    armee: Mutex<verrous::Armee>,
     /// Clients connectés.
     clients: Mutex<Vec<Abonne>>,
     /// Arrivées et départs : tant qu'il n'y en a pas, les adresses sont les mêmes.
@@ -914,7 +916,8 @@ impl Shared {
     }
     /// Envoie l'état et l'instantané des zombies, que chaque client filtre selon sa vue.
     pub fn broadcast_etat(&self, bytes: Vec<u8>, zombies: Arc<Instantane>) {
-        *self.organigramme.lock().unwrap_or_else(PoisonError::into_inner) = zombies.organigramme.clone();
+        *self.armee.lock().unwrap_or_else(PoisonError::into_inner) =
+            verrous::Armee { organigramme: zombies.organigramme.clone(), groupements: zombies.groupements.clone() };
         if let Some(d) = &zombies.depots {
             *self.depots.lock().unwrap_or_else(PoisonError::into_inner) = d.clone();
         }
@@ -997,17 +1000,17 @@ impl Shared {
     pub fn adresses(&self) -> std::collections::BTreeSet<String> {
         self.clients.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|a| a.adresse.clone()).collect()
     }
-    /// Dernier organigramme publié.
-    fn organigramme(&self) -> Arc<VueOrganigramme> {
-        self.organigramme.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    /// Derniers organigramme et groupements publiés.
+    fn armee(&self) -> verrous::Armee {
+        self.armee.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
     fn recevoir_ordre(&self, quota: &mut Quota, ordre: OrdreRecu) -> Result<(), RaisonPerdu> {
-        let organigramme = self.organigramme();
-        if !quota.ordre(unites_en_marche(&ordre, &organigramme)) {
+        let armee = self.armee();
+        if !quota.ordre(unites_en_marche(&ordre, &armee.organigramme)) {
             return Err(self.perdre(RaisonPerdu::Debit));
         }
         // Un refus, pas une perte : le joueur en connaît la raison, et le serveur va bien.
-        if self.verrous.interdit(&ordre, &organigramme, Instant::now()) {
+        if self.verrous.interdit(&ordre, &armee, Instant::now()) {
             return Err(RaisonPerdu::Verrou);
         }
         self.ordres.envoi.try_send(ordre).map_err(|_| self.perdre(RaisonPerdu::Charge))

@@ -106,11 +106,11 @@ tr.choisi { background: var(--choisi); }
       </div>
     </section>
     <section>
-      <h2>Régiments réservés</h2>
+      <h2>Régiments et groupements réservés</h2>
       <div class="defile">
         <table>
-          <thead><tr><th>Régiment</th><th>Joueur</th><th>Fin</th><th></th></tr></thead>
-          <tbody id="regiments"></tbody>
+          <thead><tr><th>Réservé</th><th>Joueur</th><th>Fin</th><th></th></tr></thead>
+          <tbody id="controles"></tbody>
         </table>
       </div>
     </section>
@@ -261,10 +261,10 @@ function montrerJoueurs(e) {
   remplir('exclusions', exclus, 'Aucune.', (x) => el('tr', {},
     cellule(x.pseudo ?? '?'), cellule(x.joueur), cellule(x.reste_s),
     bouton('Lever', '', () => agir('/api/lever', { numero: x.numero }))));
-  const regiments = e.regiments.map((r) => ({ ...r, reste_s: duree(r.reste_s) }));
-  remplir('regiments', regiments, 'Aucun.', (r) => el('tr', {},
+  const controles = e.controles.map((r) => ({ ...r, reste_s: duree(r.reste_s) }));
+  remplir('controles', controles, 'Aucun.', (r) => el('tr', {},
     cellule(r.nom), cellule(r.auteur), cellule(`dans ${r.reste_s}`),
-    bouton('Libérer', '', () => agir('/api/liberer', { regiment: r.numero }))));
+    bouton('Libérer', '', () => agir('/api/liberer', { cible: r.cible, numero: r.numero }))));
 }
 
 function exclure(j) {

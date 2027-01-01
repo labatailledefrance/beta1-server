@@ -174,7 +174,13 @@ impl Shared {
 
     /// Régiment de la formation `n`, au dernier organigramme.
     pub fn regiment(&self, n: u32) -> Option<IdRegiment> {
-        self.organigramme().formations.iter().find(|(_, f)| f.numero == n).and_then(|(_, f)| f.regiment).map(IdRegiment)
+        let armee = self.armee();
+        armee.organigramme.formations.iter().find(|(_, f)| f.numero == n).and_then(|(_, f)| f.regiment).map(IdRegiment)
+    }
+
+    /// Nom du groupement `n`.
+    pub fn groupement(&self, n: u32) -> Option<String> {
+        self.armee().groupement(n).map(|g| g.nom.clone())
     }
 
     /// Les dépôts, au dernier relevé.
