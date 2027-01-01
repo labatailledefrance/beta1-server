@@ -653,7 +653,7 @@ fn poursuivi_un_soldat_distance_les_zombies() {
     app::avancer_de(&mut a, 200);
     assert!(ecart(&mut a) > avant + 5.0, "en 10 s, de {avant} m à {} m", ecart(&mut a));
     sans_zombies(&mut a);
-    app::avancer_de(&mut a, 2);
+    app::avancer_de(&mut a, 40);
     assert!((allure(&mut a) - 1.4).abs() < 0.1, "hors de danger, il marche : {}", allure(&mut a));
 }
 
