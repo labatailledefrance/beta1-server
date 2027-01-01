@@ -1,10 +1,9 @@
 #:schema ../../../schema/objet.schema.json
 # Incinérateur (CONSTRUCTIONS.md, site d'incinération ; A-16) : on y brûle les corps de la
-# commune, au bois. Un par commune au plus. Bâti, c'est aussi un dépôt : les équipes
-# sanitaires qu'on lui affecte y portent les corps, la logistique le bois. Il ne se remplit
-# jamais, mais sa fumée attire les zombies et il pèse plus sur le moral qu'une fosse commune.
-# Dimensions, coût, durée, débit, bois par corps, fumée et moral : hypothèses, à régler en tests
-# de jeu (D-06).
+# commune, sans rien consommer, autant qu'on veut par commune. Bâti, c'est aussi un dépôt : les
+# équipes sanitaires qu'on lui affecte y portent les corps. Il ne se remplit jamais, mais sa
+# fumée attire les zombies et il pèse plus sur le moral qu'une fosse commune.
+# Dimensions, coût, durée, débit, fumée et moral : hypothèses, à régler en tests de jeu (D-06).
 [construction]
 categorie = "soutien"
 longueur = 8.0
@@ -20,11 +19,9 @@ modele = "incinerateur"
 
 [construction.incinerateur]
 # Corps par heure.
-debit = 60.0
+debit = 600.0
 # m : de quoi couvrir une commune.
 portee = 5000.0
-# kg par corps.
-combustible = { "bois" = 20.0 }
 # m, par temps calme : le vent la porte jusqu'à deux fois plus loin.
 fumee = 1000.0
 # Fois ce que pèse un corps ramassé sans le traiter.

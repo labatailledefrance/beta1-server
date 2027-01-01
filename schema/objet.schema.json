@@ -2664,7 +2664,7 @@
           ]
         },
         "incinerateur": {
-          "description": "Incinérateur : on y brûle les corps (A-16) ; un par commune au plus.",
+          "description": "Incinérateur : on y brûle les corps (A-16).",
           "anyOf": [
             {
               "$ref": "#/$defs/Incinerateur"
