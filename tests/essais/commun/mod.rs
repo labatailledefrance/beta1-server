@@ -731,9 +731,11 @@ pub fn hash(a: &App) -> u64 {
     a.world().resource::<StateHash>().0
 }
 
-/// Avance `ticks` ticks le monde continué `a` et le monde repris `b` : même hash d'état à chaque
-/// tick ; sinon, les sections qui diffèrent.
+/// Avance `ticks` ticks le monde continué `a` et le monde repris `b` : même état avant le premier tick, comme le demande
+/// `--partie-gardee` avant une mise à jour, puis même hash à chacun ; sinon, les sections qui diffèrent.
 pub fn avancer_ensemble(a: &mut App, b: &mut App, ticks: u64) {
+    let differences = relever(a.world_mut()).differences(&relever(b.world_mut()));
+    assert!(differences.is_empty(), "à la reprise, avant tout tick : {differences:?}");
     hacher_a_chaque_tick(a);
     hacher_a_chaque_tick(b);
     let hash = |x: &App| (x.world().resource::<app::Tick>().0, x.world().resource::<StateHash>().0);
