@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Logistique"
+ordre = 380
+titre = "Décharger"
+
+[[tutoriel.etapes]]
+texte = "{touche:decharger} puis un clic : dans un dépôt, ou au sol, où un nouveau dépôt apparaît."
+film = "decharger-1"
+duree = 13
+gestes = [
+  { t = 2.17, x = 80.8, y = 43.1, geste = "clic" },
+]
+touches = [
+  { touche = "decharger", debut = 0.5, fin = 0.85 },
+]
+bulles = [
+  { x = 80.5, y = 41.8, cote = "haut", texte = "Un dépôt naîtra ici", debut = 2.76, fin = 7.76 },
+]

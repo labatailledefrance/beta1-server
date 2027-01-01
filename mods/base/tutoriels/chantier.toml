@@ -1,0 +1,56 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Construire"
+ordre = 300
+titre = "Poser un chantier"
+
+[[tutoriel.etapes]]
+texte = "{touche:affichage-construction} ouvre la construction. Choisissez un élément et cliquez : les bâtisseurs choisis s'y mettent."
+film = "construire-1"
+duree = 15
+gestes = [
+  { t = 2.27, x = 13.5, y = 60.2, geste = "clic" },
+  { t = 3.68, x = 63.9, y = 50, geste = "clic" },
+]
+touches = [
+  { touche = "affichage-construction", debut = 0.4, fin = 0.75 },
+]
+bulles = [
+  { x = 63.6, y = 47.2, cote = "haut", texte = "Les sapeurs viennent bâtir", debut = 4.37, fin = 9.37 },
+]
+
+[[tutoriel.etapes]]
+texte = "Glissez pour poser toute une ligne."
+film = "construire-2"
+duree = 15
+gestes = [
+  { t = 2.28, x = 29.8, y = 60.2, geste = "clic" },
+  { t = 3.69, x = 64.7, y = 57.7, geste = "glisser" },
+  { t = 5.71, x = 84.2, y = 57.7, geste = "aucun" },
+]
+touches = [
+  { touche = "affichage-construction", debut = 0.4, fin = 0.75 },
+]
+bulles = [
+  { x = 73.9, y = 54.5, cote = "haut", texte = "Toute une ligne d'un glisser", debut = 6.31, fin = 10.31 },
+]
+
+[[tutoriel.etapes]]
+texte = "{touche:maj} et clic pose un étage au-dessus. {touche:tourner} tourne l'élément."
+film = "construire-3"
+duree = 14
+gestes = [
+  { t = 2.27, x = 13.5, y = 60.2, geste = "clic" },
+  { t = 3.58, x = 63.3, y = 44.4, geste = "clic" },
+  { t = 5.7, x = 63.3, y = 44.4, geste = "clic" },
+]
+touches = [
+  { touche = "affichage-construction", debut = 0.4, fin = 0.75 },
+  { touche = "maj", debut = 4.48, fin = 6.29 },
+  { touche = "tourner", debut = 6.89, fin = 7.24 },
+  { touche = "tourner", debut = 7.74, fin = 8.1 },
+]
+bulles = [
+  { x = 63.1, y = 41.8, cote = "haut", texte = "Un étage de plus", debut = 6.29, fin = 10.29 },
+]

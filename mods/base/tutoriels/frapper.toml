@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Dans les airs"
+ordre = 490
+titre = "Frapper"
+
+[[tutoriel.etapes]]
+texte = "{touche:frapper} avec un avion armé : cliquez et glissez pour tracer l'axe. Il largue ses bombes et rentre."
+film = "frapper-1"
+duree = 14
+gestes = [
+  { t = 1.23, x = 35.5, y = 37.4, geste = "clic" },
+  { t = 3.59, x = 50, y = 67.4, geste = "glisser" },
+  { t = 5.31, x = 72.4, y = 67.4, geste = "aucun" },
+]
+touches = [
+  { touche = "frapper", debut = 1.82, fin = 2.17 },
+]

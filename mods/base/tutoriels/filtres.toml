@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Premiers pas"
+ordre = 60
+titre = "Les filtres d'affichage"
+
+[[tutoriel.etapes]]
+texte = "{touche:filtres-affichage} ouvre les filtres. Choisissez ce que montre la carte : zombies, dépôts, électricité."
+film = "filtres-1"
+duree = 12
+gestes = [
+  { t = 2.67, x = 35.9, y = 52.2, geste = "clic" },
+  { t = 4.78, x = 48.2, y = 52.2, geste = "clic" },
+  { t = 6.91, x = 35.9, y = 66.7, geste = "clic" },
+]
+touches = [
+  { touche = "filtres-affichage", debut = 0.6, fin = 0.95 },
+]

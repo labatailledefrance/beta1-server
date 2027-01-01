@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "En mer"
+ordre = 550
+titre = "Reprendre les stocks d'une plage"
+
+[[tutoriel.etapes]]
+texte = "La marée monte sur la grève. Envoyez des camions charger les stocks et les mettre au sec."
+film = "stocks-plage-1"
+duree = 14
+gestes = [
+  { t = 1.33, x = 32.4, y = 34, geste = "clic" },
+  { t = 3.8, x = 39.6, y = 80.4, geste = "clic" },
+]
+touches = [
+  { touche = "charger", debut = 1.82, fin = 2.18 },
+]

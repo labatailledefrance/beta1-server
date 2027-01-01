@@ -1,56 +1,36 @@
 #:schema ../../../schema/objet.schema.json
-# Déplacer la vue : glisser, zoomer, tourner, suivre une unité.
 
 [tutoriel]
-scenario = "officiel"
 chapitre = "Premiers pas"
 ordre = 10
 titre = "Déplacer la vue"
 
 [[tutoriel.etapes]]
-texte = "Glissez le sol avec le bouton gauche pour vous déplacer. Les touches {touche:camera-gauche} {touche:camera-droite} {touche:camera-avant} {touche:camera-arriere} font de même."
-fond = "herbe"
-duree = 6
-acteurs = [
-  { image = "dessin/maison", taille = 14, x = 66, y = 34, cles = [{ t = 1.2 }, { t = 3, x = 26 }, { t = 4.2 }, { t = 5.6, x = 66 }] },
-  { image = "dessin/arbre", taille = 9, x = 50, y = 55, copies = [[32, -30], [44, 8], [66, -18], [-34, -28], [-26, 12]], cles = [{ t = 1.2 }, { t = 3, x = 10 }, { t = 4.2 }, { t = 5.6, x = 50 }] },
-  { image = "dessin/soldat", taille = 6, x = 76, y = 60, copies = [[7, 2], [14, -2]], cles = [{ t = 1.2 }, { t = 3, x = 36 }, { t = 4.2 }, { t = 5.6, x = 76 }] },
+texte = "Glissez le sol avec le bouton gauche. Les touches {touche:camera-avant} {touche:camera-gauche} {touche:camera-arriere} {touche:camera-droite} font de même."
+film = "vue-1"
+duree = 12
+gestes = [
+  { t = 1.32, x = 62.5, y = 55.6, geste = "glisser" },
+  { t = 3.14, x = 36.5, y = 44.4, geste = "aucun" },
 ]
-curseur = [{ t = 0, x = 80, y = 76 }, { t = 1.2, x = 72, y = 48, geste = "glisser" }, { t = 3, x = 32, y = 48 }]
-touches = [{ touche = "camera-gauche", debut = 4.2, fin = 5.6 }]
+touches = [
+  { touche = "camera-droite", debut = 3.94, fin = 5.44 },
+]
 
 [[tutoriel.etapes]]
-texte = "Tournez la molette pour zoomer vers le curseur."
-fond = "herbe"
-duree = 6
-acteurs = [
-  { image = "dessin/maison", taille = 8, x = 62, y = 44, cles = [{ t = 1 }, { t = 2.6, echelle = 2.4, x = 62, y = 44 }, { t = 4 }, { t = 5.4, echelle = 1 }] },
-  { image = "dessin/arbre", taille = 5, x = 52, y = 40, cles = [{ t = 1 }, { t = 2.6, echelle = 2.4, x = 38, y = 34 }, { t = 4 }, { t = 5.4, echelle = 1, x = 52, y = 40 }] },
-  { image = "dessin/arbre", taille = 5, x = 73, y = 50, cles = [{ t = 1 }, { t = 2.6, echelle = 2.4, x = 88, y = 58 }, { t = 4 }, { t = 5.4, echelle = 1, x = 73, y = 50 }] },
-  { image = "dessin/zombie", taille = 3.5, x = 57, y = 56, cles = [{ t = 1 }, { t = 2.6, echelle = 2.4, x = 50, y = 73 }, { t = 4 }, { t = 5.4, echelle = 1, x = 57, y = 56 }] },
-  { image = "dessin/immeuble", taille = 7, x = 32, y = 26, cles = [{ t = 1 }, { t = 2.6, echelle = 2.4, x = -12, y = 0 }, { t = 4 }, { t = 5.4, echelle = 1, x = 32, y = 26 }] },
+texte = "La molette zoome vers le curseur."
+film = "vue-2"
+duree = 10
+gestes = [
+  { t = 1.2, x = 46.9, y = 51.9, geste = "molette" },
+  { t = 4.43, x = 46.9, y = 51.9, geste = "molette" },
 ]
-curseur = [{ t = 0, x = 40, y = 78 }, { t = 0.9, x = 64, y = 50, geste = "molette" }, { t = 3.9, x = 64, y = 51, geste = "molette" }]
 
 [[tutoriel.etapes]]
-texte = "Pour tourner autour du point visé, glissez avec le bouton du milieu. Ou tenez {touche:alt} et glissez avec le bouton gauche."
-fond = "herbe"
-duree = 7
-acteurs = [
-  { image = "forme/cercle", couleur = "papier", taille = 52, hauteur = 46, x = 50, y = 42, opacite = 0.35 },
-  { image = "dessin/mairie", taille = 17, x = 50, y = 38 },
-  { image = "dessin/arbre", taille = 8, x = 24, y = 42, cles = [{ t = 1 }, { t = 2, x = 32, y = 58 }, { t = 3, x = 50, y = 65 }, { t = 4, x = 68, y = 58 }, { t = 5, x = 76, y = 42 }] },
-  { image = "dessin/soldat", taille = 5, x = 76, y = 42, cles = [{ t = 1 }, { t = 2, x = 68, y = 24 }, { t = 3, x = 50, y = 18 }, { t = 4, x = 32, y = 24 }, { t = 5, x = 24, y = 42 }] },
+texte = "Glissez avec le bouton du milieu pour tourner autour du point visé."
+film = "vue-3"
+duree = 10
+gestes = [
+  { t = 1.32, x = 36.5, y = 46.3, geste = "glisser-milieu" },
+  { t = 4.54, x = 67.7, y = 40.7, geste = "aucun" },
 ]
-curseur = [{ t = 0, x = 20, y = 74 }, { t = 1, x = 30, y = 74, geste = "glisser-milieu" }, { t = 5, x = 70, y = 74 }]
-
-[[tutoriel.etapes]]
-texte = "{touche:suivre-unite} : la vue suit les unités choisies. Déplacez la vue pour ne plus les suivre."
-fond = "ville"
-duree = 5
-acteurs = [
-  { image = "dessin/maison", taille = 13, x = 112, y = 36, cles = [{ t = 5, x = -12 }] },
-  { image = "dessin/arbre", taille = 9, x = 86, y = 38, copies = [[44, -10], [-40, -6]], cles = [{ t = 5, x = -38 }] },
-  { nom = "vab", image = "unite/griffon-vtt", couleur = "ami", etiquette = "Griffon", taille = 16, x = 50, y = 66, cles = [{ t = 1.2, y = 65 }, { t = 2.4, y = 66 }, { t = 3.6, y = 65 }, { t = 5, y = 66 }] },
-]
-touches = [{ touche = "suivre-unite", debut = 0.4, fin = 0.9 }]

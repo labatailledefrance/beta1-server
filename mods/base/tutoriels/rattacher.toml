@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Commander une formation"
+ordre = 150
+titre = "Rattacher des hommes"
+
+[[tutoriel.etapes]]
+texte = "Dans {touche:organigramme}, cliquez sur Rattacher à, puis sur la formation qui les reçoit."
+film = "rattacher-1"
+duree = 14
+gestes = [
+  { t = 1.42, x = 78.8, y = 53.3, geste = "clic" },
+  { t = 3.84, x = 59.4, y = 68.1, geste = "clic" },
+]

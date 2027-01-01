@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Véhicules"
+ordre = 220
+titre = "Dételer"
+
+[[tutoriel.etapes]]
+texte = "Le bouton Dételer, ou Décharger sur un porte-char, pose le véhicule là où vous êtes. Près d'un atelier, il sera réparé."
+film = "deteler-1"
+duree = 10
+gestes = [
+  { t = 1.82, x = 14.8, y = 63.1, geste = "clic" },
+]

@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Logistique"
+ordre = 450
+titre = "Produire dans une usine"
+
+[[tutoriel.etapes]]
+texte = "{touche:affichage-logistique} ouvre la logistique : choisissez ce que fabrique chaque usine."
+film = "logistique-1"
+duree = 10
+touches = [
+  { touche = "affichage-logistique", debut = 0.6, fin = 0.95 },
+]

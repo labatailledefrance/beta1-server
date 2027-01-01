@@ -1,0 +1,28 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "En mer"
+ordre = 530
+titre = "Débarquer une flotte"
+
+[[tutoriel.etapes]]
+texte = "Choisissez un navire, le bouton Navette, puis cliquez sur la grève."
+film = "debarquer-flotte-1"
+duree = 14
+gestes = [
+  { t = 1.32, x = 79, y = 58.4, geste = "clic" },
+  { t = 3.04, x = 59.9, y = 89.4, geste = "clic" },
+  { t = 4.75, x = 26.7, y = 36.8, geste = "clic" },
+]
+bulles = [
+  { x = 26.9, y = 35.1, cote = "haut", texte = "La grève choisie", debut = 5.35, fin = 10.35 },
+]
+
+[[tutoriel.etapes]]
+texte = "Ses engins débarquent les hommes, puis les stocks, et recommencent jusqu'à le vider."
+film = "debarquer-flotte-2"
+duree = 30
+gestes = [
+  { t = 1.32, x = 70.4, y = 69.9, geste = "clic" },
+  { t = 3.04, x = 32.1, y = 27.1, geste = "clic-droit" },
+]

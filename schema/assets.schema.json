@@ -151,6 +151,11 @@
           "const": "son"
         },
         {
+          "description": "Film d'un tutoriel : AV1 8 bits 4:2:0 de 1280 × 720 au plus, en conteneur IVF.",
+          "type": "string",
+          "const": "film"
+        },
+        {
           "description": "Photo JPEG qui remplace celle d'une texture de `base`.",
           "type": "string",
           "const": "texture"
@@ -164,6 +169,14 @@
         "constructions": {
           "description": "Constructions, cargaison, mobilier et épaves.",
           "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "films": {
+          "description": "Films des tutoriels.",
+          "type": "array",
+          "default": [],
           "items": {
             "type": "string"
           }

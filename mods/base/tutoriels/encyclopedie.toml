@@ -1,0 +1,17 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Premiers pas"
+ordre = 50
+titre = "L'encyclopédie"
+
+[[tutoriel.etapes]]
+texte = "Une unité inconnue ? {touche:alt} et clic ouvre sa fiche."
+film = "encyclopedie-1"
+duree = 12
+gestes = [
+  { t = 1.6, x = 37.8, y = 40.3, geste = "clic" },
+]
+touches = [
+  { touche = "alt", debut = 1.2, fin = 2.09 },
+]

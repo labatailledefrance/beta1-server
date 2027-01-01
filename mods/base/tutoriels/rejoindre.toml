@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Se déplacer et tenir"
+ordre = 70
+titre = "Rejoindre un point"
+
+[[tutoriel.etapes]]
+texte = "Choisissez une unité, puis {touche:echelon-superieur} pour tout son groupe. Un clic droit au sol, et ils y vont."
+film = "rejoindre-1"
+duree = 10
+gestes = [
+  { t = 1.22, x = 41.2, y = 35.3, geste = "clic" },
+  { t = 3.39, x = 67.2, y = 30.7, geste = "clic-droit" },
+]
+touches = [
+  { touche = "echelon-superieur", debut = 1.71, fin = 2.07 },
+]
+bulles = [
+  { x = 66.6, y = 27, cote = "haut", texte = "Ils y vont", debut = 3.98, fin = 10 },
+]

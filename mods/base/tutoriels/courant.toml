@@ -1,70 +1,18 @@
 #:schema ../../../schema/objet.schema.json
-# Redémarrer le réseau, région par région.
 
 [tutoriel]
-scenario = "officiel"
-chapitre = "Rebâtir le pays"
-ordre = 440
+chapitre = "Rebâtir ensemble"
+ordre = 600
 titre = "Remettre le courant"
 
 [[tutoriel.etapes]]
-texte = "La métropole est dans le noir. Chaque centrale ou barrage éclaire sa région."
-fond = "nuit"
-duree = 6
-acteurs = [
-  { image = "forme/disque", couleur = "jaune", taille = 70, hauteur = 80, x = 50, y = 46, opacite = 0, cles = [{ t = 2.4 }, { t = 3.4, opacite = 0.25 }] },
-  { image = "dessin/centrale", taille = 18, x = 50, y = 44 },
-  { image = "dessin/maison", taille = 11, x = 24, y = 40, copies = [[52, -6], [8, 28], [42, 26]] },
-  { image = "dessin/eclair", taille = 6, x = 50, y = 20, opacite = 0, cles = [{ t = 2 }, { t = 2.4, opacite = 1 }] },
+texte = "Tenez la centrale et livrez du gazole routier. Le filtre Électricité montre où le courant est revenu."
+film = "courant-1"
+duree = 10
+gestes = [
+  { t = 2.67, x = 35.9, y = 66.7, geste = "clic" },
 ]
-
-[[tutoriel.etapes]]
-texte = "Tenez la centrale et livrez du gazole routier. Une fois repartie, elle tourne pour de bon."
-fond = "herbe"
-duree = 7
-acteurs = [
-  { nom = "c", image = "dessin/centrale", taille = 20, x = 72, y = 38 },
-  { image = "dessin/soldat", taille = 6, x = 56, y = 54, copies = [[7, 4]] },
-  { image = "unite/camion-citerne", couleur = "ami", etiquette = "Gazole routier", taille = 16, x = 8, y = 48, cles = [{ t = 3, x = 40 }] },
-  { image = "forme/barre", couleur = "jaune", taille = 20, hauteur = 4, x = 72, y = 18, cles = [{ t = 3 }, { t = 5, niveau = 1 }] },
-  { image = "dessin/eclair", taille = 6, x = 86, y = 22, opacite = 0, cles = [{ t = 5 }, { t = 5.4, opacite = 1 }] },
+touches = [
+  { touche = "filtres-affichage", debut = 0.6, fin = 0.95 },
+  { touche = "filtres-affichage", debut = 4.26, fin = 4.61 },
 ]
-bulles = [{ sur = "c", cote = "bas", texte = "Elle repart", debut = 5.2 }]
-
-[[tutoriel.etapes]]
-texte = "Un train roule à l'électricité : il faut du courant sur tout son trajet."
-fond = "carte"
-duree = 7
-acteurs = [
-  { image = "forme/carre", couleur = "jaune", taille = 44, hauteur = 60, x = 26, y = 44, opacite = 0.45 },
-  { image = "forme/carre", couleur = "encre", taille = 44, hauteur = 60, x = 74, y = 44, opacite = 0.55, cles = [{ t = 3.6 }, { t = 4.2, opacite = 0 }] },
-  { image = "forme/carre", couleur = "jaune", taille = 44, hauteur = 60, x = 74, y = 44, opacite = 0, cles = [{ t = 3.6 }, { t = 4.2, opacite = 0.45 }] },
-  { nom = "t", image = "symbole/train", couleur = "ami", taille = 8, x = 10, y = 46, cles = [{ t = 2, x = 44 }, { t = 4.4 }, { t = 6.4, x = 90 }] },
-]
-traits = [{ de = [4, 46], a = [96, 46], couleur = "encre" }]
-bulles = [{ sur = "t", texte = "Pas de courant devant", debut = 2, fin = 4 }]
-
-[[tutoriel.etapes]]
-texte = "Loin du réseau, un groupe électrogène donne du courant, tant qu'il a du gazole."
-fond = "nuit"
-duree = 6
-acteurs = [
-  { image = "forme/disque", couleur = "jaune", taille = 46, hauteur = 62, x = 56, y = 46, opacite = 0.25, cles = [{ t = 4 }, { t = 4.6, opacite = 0 }] },
-  { nom = "g", image = "construction/groupe-electrogene", couleur = "jaune", etiquette = "Groupe électrogène", taille = 16, x = 34, y = 46 },
-  { image = "construction/hopital-de-campagne", couleur = "ami", taille = 16, x = 66, y = 46 },
-  { image = "forme/barre", couleur = "jaune", taille = 16, hauteur = 4, x = 34, y = 28, niveau = 1, cles = [{ t = 4, niveau = 0 }] },
-]
-bulles = [{ sur = "g", cote = "gauche", texte = "Plus de gazole", debut = 4.2 }]
-
-[[tutoriel.etapes]]
-texte = "Le filtre Électricité montre sur la carte où le courant est revenu."
-fond = "carte"
-duree = 6
-acteurs = [
-  { image = "forme/carre", couleur = "encre", taille = 88, hauteur = 78, x = 50, y = 48, opacite = 0.45 },
-  { image = "forme/carre", couleur = "jaune", taille = 30, hauteur = 40, x = 26, y = 36, opacite = 0, cles = [{ t = 1.4 }, { t = 1.8, opacite = 0.7 }] },
-  { image = "dessin/centrale", taille = 10, x = 26, y = 36 },
-  { image = "dessin/centrale", taille = 10, x = 70, y = 58 },
-  { nom = "b", image = "forme/bouton", couleur = "papier", etiquette = "Électricité", taille = 22, hauteur = 12, x = 78, y = 18 },
-]
-curseur = [{ t = 0, x = 54, y = 74 }, { t = 1.3, x = 80, y = 20, geste = "clic" }]

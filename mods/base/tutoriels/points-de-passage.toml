@@ -1,0 +1,39 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Se déplacer et tenir"
+ordre = 80
+titre = "Passer par plusieurs points"
+
+[[tutoriel.etapes]]
+texte = "Tenez {touche:maj} et faites un clic droit par étape. Relâchez pour partir."
+film = "points-de-passage-1"
+duree = 12
+gestes = [
+  { t = 1.62, x = 58.9, y = 23.5, geste = "clic-droit" },
+  { t = 2.93, x = 71.4, y = 32.6, geste = "clic-droit" },
+  { t = 4.24, x = 58.6, y = 43.6, geste = "clic-droit" },
+]
+touches = [
+  { touche = "maj", debut = 0.4, fin = 4.63 },
+]
+bulles = [
+  { x = 58.7, y = 21.9, cote = "haut", texte = "Ils partent", debut = 4.63, fin = 7.63 },
+]
+
+[[tutoriel.etapes]]
+texte = "Revenez sur le premier point : la patrouille tourne sans fin."
+film = "points-de-passage-2"
+duree = 14
+gestes = [
+  { t = 1.62, x = 57.1, y = 23.5, geste = "clic-droit" },
+  { t = 2.98, x = 69.5, y = 32.6, geste = "clic-droit" },
+  { t = 4.34, x = 58.2, y = 39, geste = "clic-droit" },
+  { t = 5.7, x = 57.1, y = 23.5, geste = "clic-droit" },
+]
+touches = [
+  { touche = "maj", debut = 0.4, fin = 6.44 },
+]
+bulles = [
+  { x = 60.5, y = 21.9, cote = "haut", texte = "La boucle est fermée", debut = 6.44, fin = 10.44 },
+]

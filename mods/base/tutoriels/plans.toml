@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Construire"
+ordre = 310
+titre = "Poser un plan entier"
+
+[[tutoriel.etapes]]
+texte = "L'onglet Plans pose un poste ou une base complète d'un seul clic."
+film = "plans-1"
+duree = 14
+gestes = [
+  { t = 2.27, x = 21.1, y = 36.3, geste = "clic" },
+  { t = 4.18, x = 12.8, y = 77.6, geste = "clic" },
+  { t = 7.9, x = 74.2, y = 56.1, geste = "clic" },
+]
+touches = [
+  { touche = "affichage-construction", debut = 0.4, fin = 0.75 },
+]

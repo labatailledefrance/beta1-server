@@ -1,0 +1,23 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Commander une formation"
+ordre = 160
+titre = "Contrôle exclusif"
+
+[[tutoriel.etapes]]
+texte = "Choisissez un régiment, puis Contrôle exclusif : vous seul le commandez, pendant 5 minutes. Cliquez encore pour prolonger."
+film = "exclusif-1"
+duree = 14
+gestes = [
+  { t = 1.62, x = 42.5, y = 34.6, geste = "glisser" },
+  { t = 2.74, x = 48, y = 41.9, geste = "aucun" },
+  { t = 8.87, x = 14.2, y = 21.1, geste = "clic" },
+]
+touches = [
+  { touche = "maj", debut = 0.5, fin = 3.04 },
+  { touche = "echelon-superieur", debut = 3.54, fin = 3.89 },
+  { touche = "echelon-superieur", debut = 4.59, fin = 4.94 },
+  { touche = "echelon-superieur", debut = 5.64, fin = 6 },
+  { touche = "echelon-superieur", debut = 6.7, fin = 7.05 },
+]

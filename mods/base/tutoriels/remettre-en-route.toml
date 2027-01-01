@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Véhicules"
+ordre = 230
+titre = "Remettre en route une épave"
+
+[[tutoriel.etapes]]
+texte = "Clic droit sur une voiture abandonnée : vos hommes la remettent en route. Certaines sont hors d'usage."
+film = "remettre-1"
+duree = 15
+gestes = [
+  { t = 1.62, x = 43.4, y = 59, geste = "glisser" },
+  { t = 2.74, x = 57.4, y = 80.3, geste = "aucun" },
+  { t = 4.36, x = 48.4, y = 53.2, geste = "clic-droit" },
+]
+touches = [
+  { touche = "maj", debut = 0.5, fin = 3.04 },
+]

@@ -1,56 +1,14 @@
 #:schema ../../../schema/objet.schema.json
-# Météo réelle, marées, nuit.
 
 [tutoriel]
-scenario = "officiel"
-chapitre = "Le monde et les autres"
-ordre = 510
+chapitre = "Rebâtir ensemble"
+ordre = 620
 titre = "Météo et marées"
 
 [[tutoriel.etapes]]
-texte = "Le temps est le vrai, celui de Météo-France. Le jour et la nuit aussi."
-fond = "ciel"
-duree = 8
-acteurs = [
-  { image = "forme/carre", couleur = "encre", taille = 104, hauteur = 104, x = 50, y = 50, opacite = 0, cles = [{ t = 4 }, { t = 5, opacite = 0.65 }, { t = 7.4 }, { t = 8, opacite = 0 }] },
-  { image = "dessin/soleil", taille = 11, x = 14, y = 40, cles = [{ t = 2.2, x = 50, y = 16 }, { t = 4.6, x = 88, y = 84 }, { t = 5, opacite = 0 }] },
-  { image = "dessin/lune", taille = 8, x = 14, y = 50, opacite = 0, cles = [{ t = 4.4 }, { t = 4.9, opacite = 1 }, { t = 7.2, x = 46, y = 20 }, { t = 7.8, opacite = 0 }] },
-  { image = "dessin/nuage", taille = 18, x = 30, y = 30, copies = [[40, -12]], cles = [{ t = 8, x = 44 }] },
-  { image = "dessin/maison", taille = 13, x = 70, y = 78 },
-]
-
-[[tutoriel.etapes]]
 texte = "{touche:previsions} : la météo des deux prochains jours, les marées et la lune sur deux semaines."
-fond = "ecran"
-duree = 6
-acteurs = [
-  { image = "forme/carre", couleur = "encre", taille = 64, hauteur = 64, x = 50, y = 44, opacite = 0, cles = [{ t = 0.7 }, { t = 1, opacite = 0.96 }] },
-  { image = "dessin/soleil", etiquette = "Ce matin", taille = 8, x = 30, y = 28, opacite = 0, cles = [{ t = 0.9 }, { t = 1.2, opacite = 1 }] },
-  { image = "dessin/nuage", etiquette = "Ce soir", taille = 10, x = 50, y = 28, opacite = 0, cles = [{ t = 1.1 }, { t = 1.4, opacite = 1 }] },
-  { image = "dessin/goutte", etiquette = "Demain", taille = 6, x = 70, y = 28, opacite = 0, cles = [{ t = 1.3 }, { t = 1.6, opacite = 1 }] },
-  { image = "dessin/lune", etiquette = "Lune", taille = 6, x = 30, y = 60, opacite = 0, cles = [{ t = 1.5 }, { t = 1.8, opacite = 1 }] },
-  { image = "forme/barre", couleur = "eau", etiquette = "Marée", taille = 32, hauteur = 8, x = 60, y = 60, opacite = 0, niveau = 0.1, cles = [{ t = 1.5 }, { t = 1.8, opacite = 1 }, { t = 3.6, niveau = 0.9 }, { t = 5.6, niveau = 0.1 }] },
+film = "previsions-1"
+duree = 10
+touches = [
+  { touche = "previsions", debut = 0.6, fin = 0.95 },
 ]
-touches = [{ touche = "previsions", debut = 0.3, fin = 0.8 }]
-
-[[tutoriel.etapes]]
-texte = "La marée couvre la grève. Un véhicule noyé est perdu : ne laissez rien sur le sable."
-fond = "cote"
-duree = 7
-acteurs = [
-  { nom = "v", image = "unite/griffon-vtt", couleur = "ami", taille = 11, x = 52, y = 46, cles = [{ t = 3.6 }, { t = 4.6, opacite = 0.25 }] },
-  { image = "unite/griffon-vtt", couleur = "ami", taille = 11, x = 52, y = 70, cles = [{ t = 1 }, { t = 2.6, x = 76 }] },
-  { image = "forme/carre", couleur = "eau", taille = 14, hauteur = 104, x = 40, y = 50, opacite = 0, cles = [{ t = 1.6, opacite = 0.3 }, { t = 4.4, x = 53, opacite = 0.75 }] },
-]
-bulles = [{ sur = "v", texte = "Perdu", debut = 4.6 }]
-
-[[tutoriel.etapes]]
-texte = "Nuages bas : un avion qui doit voir le sol attend. Mer forte : les engins de débarquement attendent."
-fond = "ciel"
-duree = 6
-acteurs = [
-  { image = "dessin/nuage", taille = 30, x = 16, y = 30, copies = [[24, 4], [48, -2], [70, 5]], cles = [{ t = 6, x = 20 }] },
-  { image = "dessin/goutte", taille = 2, x = 18, y = 46, copies = [[16, 3], [33, -2], [52, 2], [68, -1]], cles = [{ t = 1.6, y = 74, opacite = 0.4 }, { t = 1.9, y = 46, opacite = 0 }, { t = 2.2, opacite = 1 }, { t = 3.8, y = 74, opacite = 0.4 }, { t = 4.1, y = 46, opacite = 0 }, { t = 4.4, opacite = 1 }, { t = 6, y = 74, opacite = 0.4 }] },
-  { nom = "a", image = "aeronef/rafale-m", couleur = "ami", taille = 16, x = 50, y = 80 },
-]
-bulles = [{ sur = "a", texte = "Cloué au sol", debut = 1 }]

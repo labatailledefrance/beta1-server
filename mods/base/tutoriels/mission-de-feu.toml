@@ -1,0 +1,26 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Combattre"
+ordre = 280
+titre = "Mission de feu"
+
+[[tutoriel.etapes]]
+texte = "{touche:mission-de-feu} avec de l'artillerie : cliquez au centre de la zone et glissez jusqu'au rayon voulu."
+film = "mission-de-feu-1"
+duree = 14
+gestes = [
+  { t = 1.52, x = 11.4, y = 52.6, geste = "glisser" },
+  { t = 2.64, x = 17.5, y = 60.9, geste = "aucun" },
+  { t = 5.31, x = 83.3, y = 45, geste = "glisser" },
+  { t = 6.94, x = 87.5, y = 45, geste = "aucun" },
+]
+touches = [
+  { touche = "maj", debut = 0.4, fin = 2.94 },
+  { touche = "mission-de-feu", debut = 3.44, fin = 3.79 },
+]
+
+[[tutoriel.etapes]]
+texte = "Une explosion ne trie pas : elle tue aussi vos hommes. Éloignez-les d'abord."
+film = "mission-de-feu-2"
+duree = 14

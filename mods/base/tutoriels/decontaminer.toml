@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Santé et corps"
+ordre = 570
+titre = "Décontaminer"
+
+[[tutoriel.etapes]]
+texte = "{touche:decontaminer} puis un clic : vos hommes mettent les corps en tas. Les corps rendent malade."
+film = "decontaminer-1"
+duree = 14
+gestes = [
+  { t = 1.32, x = 49.7, y = 63.7, geste = "clic" },
+  { t = 4.54, x = 53.1, y = 44, geste = "clic" },
+]
+touches = [
+  { touche = "echelon-superieur", debut = 1.81, fin = 2.17 },
+  { touche = "decontaminer", debut = 2.67, fin = 3.02 },
+]

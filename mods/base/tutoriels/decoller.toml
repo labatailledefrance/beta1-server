@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Dans les airs"
+ordre = 460
+titre = "Décoller"
+
+[[tutoriel.etapes]]
+texte = "Avion posé : le bouton Décoller, puis un clic sur la piste. Un hélicoptère décolle seul au premier ordre."
+film = "decoller-1"
+duree = 24
+gestes = [
+  { t = 1.33, x = 65.5, y = 30.5, geste = "clic" },
+  { t = 3.04, x = 75.5, y = 76.1, geste = "clic" },
+  { t = 4.75, x = 77.1, y = 32.4, geste = "clic" },
+]
+bulles = [
+  { x = 77.1, y = 32.4, cote = "haut", texte = "Il roule vers la piste et décolle", debut = 5.65, fin = 10.65 },
+]

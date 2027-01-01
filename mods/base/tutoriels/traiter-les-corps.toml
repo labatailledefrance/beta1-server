@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Santé et corps"
+ordre = 580
+titre = "Traiter les corps"
+
+[[tutoriel.etapes]]
+texte = "Clic droit sur un incinérateur avec des équipiers sanitaires : ils y portent seuls les corps."
+film = "incinerer-1"
+duree = 12
+gestes = [
+  { t = 1.72, x = 26, y = 32.4, geste = "glisser" },
+  { t = 2.84, x = 52.1, y = 78.7, geste = "aucun" },
+  { t = 4.47, x = 55.4, y = 38.3, geste = "clic-droit" },
+]
+touches = [
+  { touche = "maj", debut = 0.6, fin = 3.14 },
+]
+bulles = [
+  { x = 55.6, y = 32.6, cote = "haut", texte = "Ils y portent les corps", debut = 5.36, fin = 10.36 },
+]

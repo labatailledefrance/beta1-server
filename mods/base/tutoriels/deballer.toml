@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Logistique"
+ordre = 420
+titre = "Déballer"
+
+[[tutoriel.etapes]]
+texte = "Un lot emballé ne sert pas encore. Choisissez Déballer, puis le lot."
+film = "deballer-1"
+duree = 13
+gestes = [
+  { t = 2.27, x = 43.2, y = 14.4, geste = "clic" },
+  { t = 3.99, x = 43.8, y = 74.4, geste = "clic" },
+]
+touches = [
+  { touche = "charger", debut = 0.4, fin = 0.75 },
+]

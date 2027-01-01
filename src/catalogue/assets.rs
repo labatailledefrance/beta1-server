@@ -1,5 +1,5 @@
 //! Assets des mods (F-03) : lus et vérifiés au démarrage, comme le reste de leurs données. Le serveur ne les sert
-//! pas, il s'assure que chaque modèle, personnage, icône ou son que les données citent existe : une faute de frappe se
+//! pas, il s'assure que chaque modèle, personnage, icône, son ou film que les données citent existe : une faute de frappe se
 //! voit au démarrage, pas à l'écran d'un joueur.
 
 use beta1_common::asset::{Place, variante};
@@ -45,6 +45,7 @@ fn nature(place: Place) -> &'static str {
         Place::Personnage => "personnage",
         Place::Icone => "icône",
         Place::Son => "son",
+        Place::Film => "film",
     }
 }
 
@@ -66,6 +67,7 @@ fn cites(objet: &Objet) -> Vec<(Place, String)> {
         Objet::Epaves(e) => e.modeles.iter().map(|m| (Place::Construction, m.modele.clone())).collect(),
         Objet::Civils(c) => [&c.modele_femme, &c.modele_homme].map(|m| (Place::Personnage, m.clone())).to_vec(),
         Objet::CategorieLieux(c) => vec![(Place::Icone, format!("lieux/{}", c.icone))],
+        Objet::Tutoriel(t) => t.etapes.iter().map(|e| (Place::Film, e.film.clone())).collect(),
         _ => Vec::new(),
     }
 }

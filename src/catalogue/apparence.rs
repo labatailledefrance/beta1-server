@@ -8,7 +8,7 @@ use beta1_common::affichage::bruits::{Bruit, Occasion};
 use beta1_common::affichage::monuments::Monument;
 use beta1_common::affichage::saisons::Saison;
 use beta1_common::affichage::signes::{Signe, SigneDeType};
-use beta1_common::affichage::tutoriels::{Image, Tutoriel};
+use beta1_common::affichage::tutoriels::Tutoriel;
 
 use super::objets::Objet;
 use super::{Erreurs, Objets};
@@ -85,40 +85,16 @@ pub(super) fn monuments(objets: &Objets, erreurs: &mut Erreurs) -> Vec<Monument>
     v
 }
 
-/// Tutoriels, dans l'ordre des identifiants : leur scénario existe, leur place dans le menu est libre, et le catalogue a
-/// chaque objet qu'ils montrent.
+/// Tutoriels, dans l'ordre des identifiants : chacun a sa place dans le menu.
 pub(super) fn tutoriels(objets: &Objets, erreurs: &mut Erreurs) -> Vec<Tutoriel> {
-    let mut places: BTreeMap<(&String, u16), &String> = BTreeMap::new();
+    let mut places: BTreeMap<u16, &String> = BTreeMap::new();
     let mut v = Vec::new();
     for ((_, id), lu) in objets {
         let Objet::Tutoriel(t) = &lu.objet else { continue };
-        if objets.get(&("scenario", t.scenario.clone())).is_none() {
-            erreurs.ajouter(&lu.chemin, format!("scenario : aucun scénario « {} »", t.scenario));
-        }
-        if let Some(autre) = places.insert((&t.scenario, t.ordre), id) {
+        if let Some(autre) = places.insert(t.ordre, id) {
             erreurs.ajouter(&lu.chemin, format!("ordre {} déjà pris par « {autre} »", t.ordre));
         }
-        let compile = t.compiler(id);
-        for (k, acteur) in compile.etapes.iter().enumerate().flat_map(|(k, e)| e.acteurs.iter().map(move |a| (k, a))) {
-            let Image::Modele { genre, id } = &acteur.image else { continue };
-            let genre = nom_du_genre(*genre);
-            if objets.get(&(genre, id.clone())).is_none() {
-                erreurs.ajouter(&lu.chemin, format!("etapes[{}] : aucun objet « {genre}/{id} »", k + 1));
-            }
-        }
-        v.push(compile);
+        v.push(t.compiler(id));
     }
     v
-}
-
-/// Nom du genre d'un objet qui a un modèle.
-fn nom_du_genre(genre: GenreModele) -> &'static str {
-    match genre {
-        GenreModele::Unite => "unite",
-        GenreModele::Aeronef => "aeronef",
-        GenreModele::Construction => "construction",
-        GenreModele::Navire => "navire",
-        GenreModele::Ressource => "ressource",
-        GenreModele::Arme => "arme",
-    }
 }

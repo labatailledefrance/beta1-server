@@ -459,7 +459,7 @@
       ]
     },
     {
-      "description": "Tutoriel d'un scénario : des étapes animées, que le client joue en boucle. De l'affichage : hors du hash d'état.",
+      "description": "Tutoriel : des étapes filmées dans le jeu, que le client joue en boucle. De l'affichage : hors du hash d'état.",
       "type": "object",
       "properties": {
         "tutoriel": {
@@ -628,127 +628,6 @@
         }
       },
       "additionalProperties": false
-    },
-    "ActeurTutoriel": {
-      "description": "Acteur d'une scène : une image, et son état au départ.",
-      "type": "object",
-      "properties": {
-        "cles": {
-          "description": "Ce qui change au fil du temps.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/CleTutoriel"
-          }
-        },
-        "copies": {
-          "description": "Le même acteur, sans étiquette, à d'autres places : [à droite, en bas] du premier (% de la scène).",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "number",
-              "format": "double"
-            },
-            "maxItems": 2,
-            "minItems": 2
-          }
-        },
-        "couleur": {
-          "description": "Couleur : `papier` (par défaut), `ami`, `zombie`, `alerte`, `doux`, `vegetal`, `eau`, `feu`, `encre`, `cuivre` ou\n`jaune`.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "echelle": {
-          "description": "Échelle ; 1 par défaut.",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
-        "etiquette": {
-          "description": "Étiquette.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "hauteur": {
-          "description": "Hauteur (% de celle de la scène) ; absente : celle que donne son image.",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
-        "image": {
-          "description": "`dessin/arbre`, `symbole/infanterie`, `forme/cadre`, `unite/griffon` (ou `aeronef`, `navire`, `construction`,\n`ressource`, `arme` : le modèle d'un objet du catalogue), `icone/<catégorie>/<identifiant>` ; absente : l'étiquette\nseule.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "miroir": {
-          "description": "Retourné, gauche et droite échangées.",
-          "type": "boolean",
-          "default": false
-        },
-        "niveau": {
-          "description": "Remplissage d'une barre, de 0 à 1 ; 0 par défaut.",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
-        "nom": {
-          "description": "Son nom, pour lui attacher une bulle.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "opacite": {
-          "description": "Opacité, de 0 à 1 ; 1 par défaut.",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
-        "rotation": {
-          "description": "Rotation (degrés, sens horaire) ; 0 par défaut.",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
-        "taille": {
-          "description": "Largeur (% de celle de la scène).",
-          "type": "number",
-          "format": "double"
-        },
-        "x": {
-          "description": "Place de son milieu, de gauche à droite (% de la scène).",
-          "type": "number",
-          "format": "double"
-        },
-        "y": {
-          "description": "Place de son milieu, de haut en bas (% de la scène).",
-          "type": "number",
-          "format": "double"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "taille",
-        "x",
-        "y"
-      ]
     },
     "Aeronef": {
       "description": "Aéronef. Valeurs publiques approchées, à vérifier (D-06).",
@@ -2075,7 +1954,7 @@
       ]
     },
     "BulleTutoriel": {
-      "description": "Bulle attachée à un acteur.",
+      "description": "Bulle, dont la pointe montre un endroit de l'image.",
       "type": "object",
       "properties": {
         "cote": {
@@ -2101,18 +1980,25 @@
           ],
           "format": "double"
         },
-        "sur": {
-          "description": "Nom de l'acteur.",
-          "type": "string"
-        },
         "texte": {
           "description": "Ce qu'elle dit ; `{touche:monter}` y met la touche du joueur.",
           "type": "string"
+        },
+        "x": {
+          "description": "Ce qu'elle montre, de gauche à droite (% de l'image).",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ce qu'elle montre, de haut en bas (% de l'image).",
+          "type": "number",
+          "format": "double"
         }
       },
       "additionalProperties": false,
       "required": [
-        "sur",
+        "x",
+        "y",
         "texte"
       ]
     },
@@ -2494,69 +2380,6 @@
         "eclair",
         "feu",
         "effondre"
-      ]
-    },
-    "CleTutoriel": {
-      "description": "Image clé d'un acteur : ce qu'elle ne dit pas reste comme à la précédente.",
-      "type": "object",
-      "properties": {
-        "echelle": {
-          "description": "Échelle.",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
-        "niveau": {
-          "description": "Remplissage d'une barre, de 0 à 1.",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
-        "opacite": {
-          "description": "Opacité, de 0 à 1.",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
-        "rotation": {
-          "description": "Rotation (degrés, sens horaire).",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
-        "t": {
-          "description": "Instant (s).",
-          "type": "number",
-          "format": "double"
-        },
-        "x": {
-          "description": "Place de son milieu, de gauche à droite (% de la scène).",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
-        "y": {
-          "description": "Place de son milieu, de haut en bas (% de la scène).",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "t"
       ]
     },
     "Colons": {
@@ -4024,16 +3847,9 @@
       ]
     },
     "EtapeTutoriel": {
-      "description": "Étape d'un tutoriel : un texte, et la scène qui boucle au-dessus.",
+      "description": "Étape d'un tutoriel : un texte, et le film qui boucle au-dessus.",
       "type": "object",
       "properties": {
-        "acteurs": {
-          "description": "Acteurs, du plus loin au plus proche.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ActeurTutoriel"
-          }
-        },
         "bulles": {
           "description": "Bulles.",
           "type": "array",
@@ -4041,45 +3857,38 @@
             "$ref": "#/$defs/BulleTutoriel"
           }
         },
-        "curseur": {
-          "description": "Trajet du curseur.",
+        "duree": {
+          "description": "Durée du film (s, de 2 à 30).",
+          "type": "number",
+          "format": "double"
+        },
+        "film": {
+          "description": "Film : un asset de genre `film` (`assets.toml`).",
+          "type": "string"
+        },
+        "gestes": {
+          "description": "Ce que fait la souris dans le film.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/GesteTutoriel"
           }
-        },
-        "duree": {
-          "description": "Durée de la boucle (s, de 2 à 30).",
-          "type": "number",
-          "format": "double"
-        },
-        "fond": {
-          "description": "`herbe`, `ville`, `mer`, `cote`, `nuit`, `carte`, `ciel` ou `ecran`.",
-          "type": "string"
         },
         "texte": {
           "description": "Une ou deux phrases courtes ; `{touche:monter}` y met la touche du joueur.",
           "type": "string"
         },
         "touches": {
-          "description": "Touches montrées en bas de la scène.",
+          "description": "Touches montrées en bas de l'image.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/AppuiTutoriel"
-          }
-        },
-        "traits": {
-          "description": "Traits, sous les acteurs.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/TraitTutoriel"
           }
         }
       },
       "additionalProperties": false,
       "required": [
         "texte",
-        "fond",
+        "film",
         "duree"
       ]
     },
@@ -4620,15 +4429,12 @@
       ]
     },
     "GesteTutoriel": {
-      "description": "Le curseur arrive quelque part.",
+      "description": "Geste de la souris.",
       "type": "object",
       "properties": {
         "geste": {
-          "description": "Ce qu'il y fait : `clic`, `clic-droit`, `double-clic`, `glisser`, `glisser-milieu` ou `molette` ; absent : rien.\nUn glisser tient le bouton jusqu'au geste suivant.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "`clic`, `clic-droit`, `double-clic`, `glisser`, `glisser-milieu` ou `molette`.",
+          "type": "string"
         },
         "t": {
           "description": "Instant (s).",
@@ -4636,12 +4442,12 @@
           "format": "double"
         },
         "x": {
-          "description": "Place, de gauche à droite (% de la scène).",
+          "description": "Place, de gauche à droite (% de l'image).",
           "type": "number",
           "format": "double"
         },
         "y": {
-          "description": "Place, de haut en bas (% de la scène).",
+          "description": "Place, de haut en bas (% de l'image).",
           "type": "number",
           "format": "double"
         }
@@ -4650,7 +4456,8 @@
       "required": [
         "t",
         "x",
-        "y"
+        "y",
+        "geste"
       ]
     },
     "GrandOuvrage": {
@@ -10328,73 +10135,6 @@
         "seuils"
       ]
     },
-    "TraitTutoriel": {
-      "description": "Trait droit, qui se trace.",
-      "type": "object",
-      "properties": {
-        "a": {
-          "description": "Arrivée (% de la scène).",
-          "type": "array",
-          "items": {
-            "type": "number",
-            "format": "double"
-          },
-          "maxItems": 2,
-          "minItems": 2
-        },
-        "couleur": {
-          "description": "Couleur, comme celle d'un acteur ; `papier` par défaut.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "de": {
-          "description": "Départ (% de la scène).",
-          "type": "array",
-          "items": {
-            "type": "number",
-            "format": "double"
-          },
-          "maxItems": 2,
-          "minItems": 2
-        },
-        "debut": {
-          "description": "Il commence à se tracer (s) ; au départ par défaut.",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
-        "fin": {
-          "description": "Il disparaît (s) ; à la fin de la boucle par défaut.",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
-        "fleche": {
-          "description": "Une pointe à l'arrivée.",
-          "type": "boolean",
-          "default": false
-        },
-        "trace": {
-          "description": "Il est entier (s) ; dès qu'il commence par défaut.",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "de",
-        "a"
-      ]
-    },
     "Transversales": {
       "description": "Lignes transversales.",
       "type": "object",
@@ -10478,7 +10218,7 @@
       ]
     },
     "Tutoriel": {
-      "description": "Tutoriel : une suite de courtes étapes animées. De l'affichage : hors du hash d'état.",
+      "description": "Tutoriel : une suite de courtes étapes filmées dans le jeu. De l'affichage : hors du hash d'état.",
       "type": "object",
       "properties": {
         "chapitre": {
@@ -10493,15 +10233,11 @@
           }
         },
         "ordre": {
-          "description": "Place dans le menu, unique dans son scénario ; ceux d'un même chapitre se suivent.",
+          "description": "Place dans le menu, unique ; ceux d'un même chapitre se suivent.",
           "type": "integer",
           "format": "uint16",
           "maximum": 65535,
           "minimum": 0
-        },
-        "scenario": {
-          "description": "Scénario auquel il appartient (identifiant d'un objet `scenario`).",
-          "type": "string"
         },
         "titre": {
           "description": "Titre.",
@@ -10510,7 +10246,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "scenario",
         "chapitre",
         "ordre",
         "titre",

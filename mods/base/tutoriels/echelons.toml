@@ -1,0 +1,26 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Commander une formation"
+ordre = 130
+titre = "Groupe, section, compagnie"
+
+[[tutoriel.etapes]]
+texte = "{touche:echelon-superieur} choisit l'échelon au-dessus : le groupe, la section, la compagnie, puis le régiment."
+film = "echelons-1"
+duree = 14
+gestes = [
+  { t = 1.23, x = 50.4, y = 57, geste = "clic" },
+]
+touches = [
+  { touche = "echelon-superieur", debut = 2.12, fin = 2.47 },
+  { touche = "echelon-superieur", debut = 4.27, fin = 4.62 },
+]
+
+[[tutoriel.etapes]]
+texte = "{touche:organigramme} montre toutes les formations. Cliquez sur un nom pour choisir la formation entière."
+film = "organigramme-1"
+duree = 12
+touches = [
+  { touche = "organigramme", debut = 0.6, fin = 0.95 },
+]

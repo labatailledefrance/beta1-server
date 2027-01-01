@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Se déplacer et tenir"
+ordre = 120
+titre = "Monter à une tour de guet"
+
+[[tutoriel.etapes]]
+texte = "Clic droit sur une tour : vos hommes y montent. De là-haut, ils voient et tirent plus loin."
+film = "tour-de-guet-1"
+duree = 16
+gestes = [
+  { t = 1.22, x = 33.3, y = 37.7, geste = "clic" },
+  { t = 3.09, x = 66, y = 40.5, geste = "clic-droit" },
+]
+touches = [
+  { touche = "echelon-superieur", debut = 1.61, fin = 1.97 },
+]
+bulles = [
+  { x = 68, y = 20.2, cote = "haut", texte = "Ils montent à la tour", debut = 3.68, fin = 8.68 },
+]

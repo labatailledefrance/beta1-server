@@ -1,0 +1,17 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Logistique"
+ordre = 360
+titre = "Carburant et munitions"
+
+[[tutoriel.etapes]]
+texte = "Arrêtée près d'un dépôt, une unité refait seule son plein et ses munitions. Un camion logistique arrêté fait de même."
+film = "carburant-1"
+duree = 10
+gestes = [
+  { t = 1.32, x = 64, y = 51.5, geste = "clic" },
+]
+bulles = [
+  { x = 63.6, y = 47.2, cote = "haut", texte = "Plein refait tout seul", debut = 2.41, fin = 7.41 },
+]

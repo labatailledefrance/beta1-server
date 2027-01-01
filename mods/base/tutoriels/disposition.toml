@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Se déplacer et tenir"
+ordre = 90
+titre = "Choisir une disposition"
+
+[[tutoriel.etapes]]
+texte = "Le bouton Rejoindre propose une disposition : groupée, en ligne, en colonne, en cercle ou étendue. Elle est gardée ensuite."
+film = "dispositions-1"
+duree = 8
+gestes = [
+  { t = 1.32, x = 50.4, y = 57, geste = "clic" },
+  { t = 3.48, x = 36.7, y = 76.1, geste = "clic" },
+]
+touches = [
+  { touche = "echelon-superieur", debut = 1.81, fin = 2.16 },
+]

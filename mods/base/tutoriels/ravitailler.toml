@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Logistique"
+ordre = 400
+titre = "Ravitailler un groupe"
+
+[[tutoriel.etapes]]
+texte = "{touche:ravitailler} : cliquez sur un dépôt, puis sur une unité. Son groupe reste fourni en permanence."
+film = "ravitailler-1"
+duree = 14
+gestes = [
+  { t = 1.23, x = 42, y = 43.8, geste = "clic" },
+  { t = 3.69, x = 24.8, y = 23.6, geste = "clic" },
+  { t = 5.2, x = 84.5, y = 64.5, geste = "clic" },
+]
+touches = [
+  { touche = "ravitailler", debut = 1.72, fin = 2.07 },
+]
+bulles = [
+  { x = 89.9, y = 54.3, cote = "haut", texte = "Ce groupe reste fourni", debut = 5.79, fin = 10.79 },
+]

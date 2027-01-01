@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+
+[tutoriel]
+chapitre = "Dans les airs"
+ordre = 510
+titre = "Larguer du matériel"
+
+[[tutoriel.etapes]]
+texte = "{touche:larguer} avec un avion de transport : tracez l'axe. Sa cargaison descend sous voile."
+film = "larguer-1"
+duree = 14
+gestes = [
+  { t = 1.22, x = 40.5, y = 51.9, geste = "clic" },
+  { t = 3.59, x = 54.6, y = 32.3, geste = "glisser" },
+  { t = 5.31, x = 71.6, y = 21.8, geste = "aucun" },
+]
+touches = [
+  { touche = "larguer", debut = 1.81, fin = 2.16 },
+]
