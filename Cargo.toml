@@ -49,7 +49,7 @@ bevy_ecs_trace = { package = "bevy_ecs", version = "=0.20.1", default-features =
 # Temps de calcul du processus (bilan des ticks au journal), priorité et processeurs des threads : clock_gettime,
 # setpriority, sched_setaffinity, sans unsafe.
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "=1.1.6", default-features = false, features = ["process", "std", "thread", "time"] }
+rustix = { version = "=1.1.7", default-features = false, features = ["process", "std", "thread", "time"] }
 
 [dev-dependencies]
 # Tiles d'essai : compression zstd en Rust pur (même version que beta1-common).
