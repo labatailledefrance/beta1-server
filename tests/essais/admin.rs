@@ -50,7 +50,6 @@ fn avec_un_groupe() -> String {
 zone = "LAMB93"
 x = 146520.0
 y = 6837520.0
-espacement = 3.0
 membres = ["chef-de-groupe", "fusilier", "fusilier", "fusilier"]
 "#
     )
