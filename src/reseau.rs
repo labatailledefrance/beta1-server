@@ -484,18 +484,8 @@ pub fn actions_vues(
     centre: Pos,
     envoyees: &mut (Vec<ActionVue>, Vec<ZoneActive>),
 ) -> Option<ServerMessage> {
-    let mut unites: Vec<(f32, ActionVue)> = inst
-        .rangs
-        .actions(inst, centre)
-        .map(|(p, a)| (centre.distance(*p), *a))
-        .filter(|x| x.0 <= RAYON_UNITES)
-        .collect();
-    if unites.len() > MAX_ACTIONS {
-        unites.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.numero.cmp(&b.1.numero)));
-        unites.truncate(MAX_ACTIONS);
-        unites.sort_unstable_by_key(|x| x.1.numero);
-    }
-    let unites: Vec<ActionVue> = unites.into_iter().map(|x| x.1).collect();
+    let unites = inst.rangs.actions(inst, centre).map(|(p, a)| (centre.distance(*p), *a));
+    let unites: Vec<ActionVue> = proches::les_plus_proches(unites, MAX_ACTIONS, |a| a.numero).collect();
     let zones: Vec<ZoneActive> = inst
         .actions
         .zones

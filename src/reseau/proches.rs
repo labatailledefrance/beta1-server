@@ -42,6 +42,22 @@ impl Rangs {
     }
 }
 
+/// Les `max` plus proches de ce qui est vu, chacun avec sa distance (m), à moins de [`RAYON_UNITES`] ; numéros croissants,
+/// comme ils arrivent. Au-delà de `max`, ce sont les plus lointains qui manquent, jamais ce qui est sous la caméra.
+pub(super) fn les_plus_proches<T>(
+    vus: impl Iterator<Item = (f32, T)>,
+    max: usize,
+    numero: impl Fn(&T) -> u32,
+) -> impl Iterator<Item = T> {
+    let mut vus: Vec<(f32, T)> = vus.filter(|x| x.0 <= RAYON_UNITES).collect();
+    if vus.len() > max {
+        vus.select_nth_unstable_by(max, |a, b| a.0.total_cmp(&b.0).then_with(|| numero(&a.1).cmp(&numero(&b.1))));
+        vus.truncate(max);
+        vus.sort_unstable_by_key(|x| numero(&x.1));
+    }
+    vus.into_iter().map(|x| x.1)
+}
+
 /// Ce que le client croit de ce qui l'entoure.
 #[derive(Debug, Default)]
 pub struct SuiviUnites {
@@ -56,7 +72,8 @@ impl SuiviUnites {
     /// Ce qui a changé autour de `centre` depuis le message précédent, dans les bornes du protocole.
     pub fn maj(&mut self, inst: &Instantane, centre: Pos) -> ServerMessage {
         let vu = |p: Pos| p.distance(centre) <= RAYON_UNITES;
-        let unites = inst.rangs.unites(inst, centre).filter(|u| vu(u.pos)).take(MAX_UNITES_VUES);
+        let unites = inst.rangs.unites(inst, centre).map(|u| (centre.distance(u.pos), u));
+        let unites = les_plus_proches(unites, MAX_UNITES_VUES, |u| u.numero);
         let aeronefs = inst.aeronefs.iter().filter(|a| vu(a.pos)).take(MAX_AERONEFS_VUS);
         let navires = inst.navires.iter().filter(|n| vu(n.pos)).take(MAX_NAVIRES_VUS);
         let trains = inst.trains.iter().filter(|t| vu(t.pos())).take(MAX_TRAINS_VUS);
